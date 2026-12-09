@@ -15,7 +15,7 @@ like on any other sound card.
 
 ## How to use it
 
-1. Download `OpticalVolume-2.0.1-setup.exe` from the
+1. Download the setup from the
    [latest release](https://github.com/NeySlim/OpticalVolume/releases/latest) and run it.
 2. Open OpticalVolume and flip the switch next to your output.
 3. That's it. Use the Windows volume as usual.
@@ -43,3 +43,6 @@ Details, troubleshooting, the recovery script and build instructions are in the
 ## License
 
 [MIT](LICENSE)
+
+The installer also includes third-party components under their own licenses: see
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

@@ -351,7 +351,8 @@ function Build-Installer {
     if ($Clean) { Remove-IfExists @($InstallerOut) }
     $dll = "$OutDir\OpticalVolumeApo.dll"
     foreach ($f in @($dll, "$OutDir\OpticalVolumeMoteur.exe", "$AppOut\OpticalVolume.exe",
-                     'secours\Retirer-OpticalVolume.ps1', 'secours\Retirer-OpticalVolume.cmd', 'installer\OpticalVolume.iss')) {
+                     'secours\Retirer-OpticalVolume.ps1', 'secours\Retirer-OpticalVolume.cmd', 'installer\OpticalVolume.iss',
+                     'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'licenses')) {
         if (-not (Test-Path $f)) { throw "$f absent : compilez d'abord les cibles Apo, Moteur et App." }
     }
     $iscc = Find-Iscc

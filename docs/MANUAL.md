@@ -32,7 +32,7 @@ OpticalVolume 2 includes:
 - `OpticalVolumeApo.dll`: the audio module (C++, loaded by Windows into `audiodg.exe`);
 - `Retirer-OpticalVolume.ps1` / `.cmd`: a standalone recovery script that puts back the
   original audio configuration;
-- an Inno Setup installer, `OpticalVolume-2.0.1-setup.exe`.
+- an Inno Setup installer, `OpticalVolume-2.0.2-setup.exe`.
 
 The design is described (in French) in [`docs/DESIGN-V2.md`](DESIGN-V2.md) (app,
 engine, installer, build) and [`docs/DESIGN.md`](DESIGN.md) (audio module).
@@ -53,7 +53,7 @@ otherwise.
 
 ## Installation
 
-1. Run `OpticalVolume-2.0.1-setup.exe` and accept the permission prompt.
+1. Run `OpticalVolume-2.0.2-setup.exe` and accept the permission prompt.
 2. Select **Install**. There's no folder choice and no options: OpticalVolume always
    installs to `C:\Program Files\OpticalVolume`.
 3. On the last page, **Open OpticalVolume** starts the app.
@@ -74,6 +74,7 @@ C:\Program Files\OpticalVolume\
   OpticalVolumeMoteur.exe                       the engine
   Module\<version>-<hash>\OpticalVolumeApo.dll
   Secours\Retirer-OpticalVolume.ps1 and .cmd    recovery script
+  LICENSE.txt, THIRD-PARTY-NOTICES.txt, licenses\   license and third-party notices
 C:\ProgramData\OpticalVolume\
   Etat\              module status per output, module diagnostic log
   Journal\           engine log (opticalvolume.log)
@@ -263,7 +264,7 @@ language. The recovery script accepts `-Language fr|en`.
 ## Repository layout
 
 ```
-version.txt                 single version number (2.0.1)
+version.txt                 single version number (2.0.2)
 global.json                 .NET 10 SDK
 build.ps1                   build and tests
 installer/OpticalVolume.iss Inno Setup installer

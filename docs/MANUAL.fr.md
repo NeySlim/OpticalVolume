@@ -34,7 +34,7 @@ OpticalVolume 2 comprend :
 - `OpticalVolumeApo.dll` : le module audio (C++, chargé par Windows dans `audiodg.exe`) ;
 - `Retirer-OpticalVolume.ps1` / `.cmd` : un script de secours autonome qui remet la
   configuration audio d'origine ;
-- un installeur Inno Setup, `OpticalVolume-2.0.1-setup.exe`.
+- un installeur Inno Setup, `OpticalVolume-2.0.2-setup.exe`.
 
 La conception est décrite dans [`docs/DESIGN-V2.md`](DESIGN-V2.md) (application,
 moteur, installeur, compilation) et [`docs/DESIGN.md`](DESIGN.md) (module audio).
@@ -55,7 +55,7 @@ est en français (toute variante : France, Canada, Belgique, Suisse…), en angl
 
 ## Installation
 
-1. Lancer `OpticalVolume-2.0.1-setup.exe` et accepter la demande d'autorisation.
+1. Lancer `OpticalVolume-2.0.2-setup.exe` et accepter la demande d'autorisation.
 2. Cliquer « Installer ». Il n'y a ni choix de dossier ni options : OpticalVolume
    s'installe toujours dans `C:\Program Files\OpticalVolume`.
 3. Sur la page de fin, « Ouvrir OpticalVolume » lance l'appli.
@@ -77,6 +77,7 @@ C:\Program Files\OpticalVolume\
   OpticalVolumeMoteur.exe                       le moteur
   Module\<version>-<empreinte>\OpticalVolumeApo.dll
   Secours\Retirer-OpticalVolume.ps1 et .cmd
+  LICENSE.txt, THIRD-PARTY-NOTICES.txt, licenses\   licence et mentions des composants tiers
 C:\ProgramData\OpticalVolume\
   Etat\              état du module par sortie, journal de diagnostic du module
   Journal\           journal du moteur (opticalvolume.log)
@@ -275,7 +276,7 @@ impose la langue de l'interface. Le script de secours accepte `-Language fr|en`.
 ## Arborescence
 
 ```
-version.txt                 version unique (2.0.1)
+version.txt                 version unique (2.0.2)
 global.json                 SDK .NET 10
 build.ps1                   compilation et tests
 installer/OpticalVolume.iss installeur Inno Setup

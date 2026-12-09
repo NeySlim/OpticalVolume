@@ -123,7 +123,10 @@ $expected = @(
     @('CurUninstallStep = usUninstall', 'désinstallation : moteur à l''étape usUninstall'),
     @('''/uninstall /quiet''', 'désinstallation : /uninstall'),
     @(';secours;sauvegardes;', 'Secours et Sauvegardes conservés (§ 12, point 5)'),
-    @('''conserve;''', 'Conserve gardé si le moteur rend 10')
+    @('''conserve;''', 'Conserve gardé si le moteur rend 10'),
+    @('Source: "{#OvRoot}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"', 'LICENSE installé (LICENSE.txt)'),
+    @('Source: "{#OvRoot}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"', 'THIRD-PARTY-NOTICES.txt installé'),
+    @('Source: "{#OvRoot}\licenses\*"; DestDir: "{app}\licenses"', 'dossier licenses installé')
 )
 foreach ($e in $expected) {
     Assert-True ($text.Contains($e[0])) $e[1] "attendu : $($e[0])"
@@ -234,8 +237,37 @@ if (Test-Path $dll) {
     $sha8 = (Get-FileHash -Path $dll -Algorithm SHA256).Hash.Substring(0, 8).ToLowerInvariant()
     Write-Host "  (dossier du module attendu dans le setup : Module\$version-$sha8)"
 }
-foreach ($f in @('secours\Retirer-OpticalVolume.ps1', 'secours\Retirer-OpticalVolume.cmd', 'assets\logo\genere\OpticalVolume.ico')) {
+foreach ($f in @('secours\Retirer-OpticalVolume.ps1', 'secours\Retirer-OpticalVolume.cmd', 'assets\logo\genere\OpticalVolume.ico',
+                 'LICENSE', 'THIRD-PARTY-NOTICES.txt')) {
     Assert-True (Test-Path (Join-Path $Root $f)) "$f présent"
+}
+
+Write-Host "Mentions des composants tiers"
+$notices = Join-Path $Root 'THIRD-PARTY-NOTICES.txt'
+$licDir = Join-Path $Root 'licenses'
+if (Test-Path $notices) {
+    $nt = [IO.File]::ReadAllText($notices)
+    # Chaque fichier licenses\… cité existe, et chaque fichier de licenses\ est cité.
+    $cites = @([regex]::Matches($nt, 'licenses\\([\w.-]+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $presents = @(Get-ChildItem -Path $licDir -File -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object)
+    Assert-True ($cites.Count -gt 0 -and (($cites -join ',') -eq ($presents -join ','))) "licenses\ : fichiers cités = fichiers présents ($($presents.Count))" ("cités : " + ($cites -join ',') + " ; présents : " + ($presents -join ','))
+    # Composants livrés : leur nom et leur version figurent dans les mentions.
+    foreach ($c in @('Windows App SDK', 'WebView2', '.NET 10 runtime', 'Windows SDK for .NET', 'MSVC', 'Inno Setup')) {
+        Assert-True ($nt.Contains($c)) "THIRD-PARTY-NOTICES.txt cite $c"
+    }
+    $assets = Join-Path $Root 'build\obj\app\project.assets.json'
+    if (Test-Path $assets) {
+        $libs = (Get-Content $assets -Raw | ConvertFrom-Json).libraries.PSObject.Properties.Name
+        foreach ($p in @('Microsoft.WindowsAppSDK.WinUI', 'Microsoft.Web.WebView2', 'Microsoft.DotNet.ILCompiler')) {
+            $v = @($libs | Where-Object { $_ -like "$p/*" } | ForEach-Object { $_.Split('/')[1] })
+            Assert-True ($v.Count -eq 1 -and $nt.Contains($v[0])) "THIRD-PARTY-NOTICES.txt : version de $p à jour" ($v -join ',')
+        }
+    }
+    if (Test-Path $setup) {
+        $recents = @(@($notices, (Join-Path $Root 'LICENSE')) + @(Get-ChildItem $licDir -File | ForEach-Object FullName) |
+                     Where-Object { (Get-Item $_).LastWriteTimeUtc -gt (Get-Item $setup).LastWriteTimeUtc })
+        Assert-True ($recents.Count -eq 0) 'setup plus récent que LICENSE et les mentions' ($recents -join ', ')
+    }
 }
 
 Write-Host ""

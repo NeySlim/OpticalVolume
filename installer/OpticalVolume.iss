@@ -95,6 +95,10 @@ Source: "{#OvBuild}\{#OvMoteur}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#OvBuild}\OpticalVolumeApo.dll"; DestDir: "{app}\Module\{#OvModuleDir}"; Flags: onlyifdoesntexist uninsrestartdelete
 Source: "{#OvRoot}\secours\Retirer-OpticalVolume.ps1"; DestDir: "{app}\Secours"; Flags: ignoreversion
 Source: "{#OvRoot}\secours\Retirer-OpticalVolume.cmd"; DestDir: "{app}\Secours"; Flags: ignoreversion
+; Licence et mentions des composants tiers redistribués.
+Source: "{#OvRoot}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "{#OvRoot}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#OvRoot}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\OpticalVolume"; Filename: "{app}\OpticalVolume.exe"; Comment: "{cm:OvCommentaire}"

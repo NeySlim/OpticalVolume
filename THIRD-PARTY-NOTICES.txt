@@ -1,0 +1,169 @@
+OpticalVolume - Third-party notices
+===============================================================================
+
+OpticalVolume is licensed under the MIT License (see LICENSE). The installer and
+the installed program also contain the third-party components listed below, each
+under its own license. The license texts and notices are reproduced as published
+with each component; the longer ones are in the licenses folder next to this file.
+
+===============================================================================
+1. Windows App SDK (WinUI 3, Foundation, Interactive Experiences)
+===============================================================================
+
+Version:   2.7.2 (NuGet packages Microsoft.WindowsAppSDK.WinUI,
+           Microsoft.WindowsAppSDK.Foundation,
+           Microsoft.WindowsAppSDK.InteractiveExperiences)
+Copyright: (c) Microsoft Corporation. All rights reserved.
+URL:       https://github.com/microsoft/windowsappsdk
+Shipped:   the Windows App SDK runtime files next to OpticalVolume.exe
+           (Microsoft.UI.Xaml, Microsoft.UI, Microsoft.WindowsAppRuntime, MRM,
+           *.winmd, *.pri, language folders) and the C# projections compiled
+           into OpticalVolume.exe.
+License:   Microsoft Software License Terms - Microsoft Windows App SDK
+           licenses\WindowsAppSDK-LICENSE.txt
+Notices:   licenses\WindowsAppSDK-WinUI-NOTICE.txt
+           licenses\WindowsAppSDK-NOTICE.txt
+
+===============================================================================
+2. Microsoft Edge WebView2 SDK
+===============================================================================
+
+Version:   1.0.3719.77 (NuGet package Microsoft.Web.WebView2, a dependency of
+           WinUI 3)
+Copyright: Copyright (C) Microsoft Corporation. All rights reserved.
+URL:       https://aka.ms/webview
+Shipped:   WebView2Loader.dll and Microsoft.Web.WebView2.Core.dll
+Notices:   licenses\WebView2-NOTICE.txt
+License:
+
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors 
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+===============================================================================
+3. .NET 10 runtime (Native AOT)
+===============================================================================
+
+Version:   10.0.16 (Microsoft.NETCore.App.Runtime.NativeAOT.win-x64,
+           Microsoft.DotNet.ILCompiler)
+Copyright: Copyright (c) .NET Foundation and Contributors
+URL:       https://dot.net/  (https://github.com/dotnet/runtime)
+Shipped:   compiled into OpticalVolume.exe
+Notices:   licenses\dotnet-THIRD-PARTY-NOTICES.txt
+License:
+
+The MIT License (MIT)
+
+Copyright (c) .NET Foundation and Contributors
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+===============================================================================
+4. Windows SDK for .NET (C#/WinRT projection)
+===============================================================================
+
+Version:   10.0.26100.57 (NuGet package Microsoft.Windows.SDK.NET.Ref:
+           WinRT.Runtime, Microsoft.Windows.SDK.NET)
+Copyright: (c) Microsoft Corporation. All rights reserved.
+URL:       https://aka.ms/WinSDKProjectURL
+Shipped:   compiled into OpticalVolume.exe
+License:   Windows SDK license terms, https://aka.ms/WinSDKLicenseURL
+           (the package carries no license file).
+
+===============================================================================
+5. Microsoft C/C++ runtime (MSVC, statically linked)
+===============================================================================
+
+Version:   MSVC 14.44.35207 (Visual Studio 2022 Build Tools)
+Copyright: Copyright (c) Microsoft Corporation.
+URL:       https://github.com/microsoft/STL
+Shipped:   compiled into OpticalVolumeApo.dll
+License:   Visual Studio distributable code (https://aka.ms/vs/17/redist.txt);
+           the C++ Standard Library is under Apache-2.0 WITH LLVM-exception,
+           which requires no notice for code compiled into object form.
+
+===============================================================================
+6. Inno Setup
+===============================================================================
+
+Version:   6.7.3
+Copyright: Copyright (C) 1997-2026 Jordan Russell.
+           Portions Copyright (C) 2000-2026 Martijn Laan.
+URL:       https://jrsoftware.org/isinfo.php
+Shipped:   the setup program and the uninstaller (unins000.exe)
+License:
+
+Inno Setup License
+==================
+
+Except where otherwise noted, all of the documentation and software included in the Inno
+Setup package is copyrighted by Jordan Russell.
+
+Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+
+This software is provided "as-is," without any express or implied warranty. In no event shall
+the author be held liable for any damages arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose, including commercial
+applications, and to alter and redistribute it, provided that the following conditions are met:
+
+1. All redistributions of source code files must retain all copyright notices that are currently
+   in place, and this list of conditions without modification.
+
+2. All redistributions in binary form must retain all occurrences of the above copyright notice
+   and web site addresses that are currently in place (for example, in the About boxes).
+
+3. The origin of this software must not be misrepresented; you must not claim that you wrote
+   the original software. If you use this software to distribute a product, an acknowledgment
+   in the product documentation would be appreciated but is not required.
+
+4. Modified versions in source or binary form must be plainly marked as such, and must not
+   be misrepresented as being the original software.
+
+
+Jordan Russell
+jr-2020 AT jrsoftware.org
+https://jrsoftware.org/
