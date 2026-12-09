@@ -103,6 +103,23 @@ function Copy-RegValue($From, $To, [string]$Name) {
     $To.SetValue($Name, $data, $kind)
 }
 
+# Vrai si le CLSID (chaîne, ou première chaîne d'une liste) a une clé InprocServer32 dans le
+# vrai HKLM (lecture seule, vue 64 bits ; aussi en simulation, les effets tiers n'étant
+# enregistrés que là). Une valeur vide est considérée comme restaurable telle quelle.
+function Test-ClsidRestorable($Data) {
+    $text = $null
+    if ($Data -is [string]) { $text = $Data }
+    elseif ($Data -is [string[]] -and $Data.Count -gt 0) { $text = $Data[0] }
+    if ($text -eq $null -or $text.Trim() -eq '') { return $true }
+    $text = $text.Trim()
+    if ($text -notmatch '^\{[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\}$') { return $false }
+    $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+    $k = $hklm.OpenSubKey('SOFTWARE\Classes\CLSID\' + $text + '\InprocServer32', $false)
+    if ($k -eq $null) { return $false }
+    $k.Close()
+    return $true
+}
+
 function Test-ContainsOurs($Data) {
     if ($Data -is [string]) { return $Data.IndexOf($OurClsid, [StringComparison]::OrdinalIgnoreCase) -ge 0 }
     if ($Data -is [string[]]) { foreach ($e in $Data) { if ($e.Trim() -ieq $OurClsid) { return $true } } }
@@ -156,6 +173,11 @@ foreach ($guid in $guids) {
                         if ($absent -contains $v) {
                             $fx.DeleteValue($v, $false)
                             Write-Host ('    ' + $v + ' : supprimée (absente à l''origine)')
+                        } elseif (($v -eq $FxEndpoint) -and (Test-HasValue $backup $v) -and
+                                  -not (Test-ClsidRestorable ($backup.GetValue($v, $null, 'DoNotExpandEnvironmentNames')))) {
+                            # Effet d'origine désinstallé depuis : ne pas pointer vers un CLSID non enregistré.
+                            $fx.DeleteValue($v, $false)
+                            Write-Host ('    ' + $v + ' : supprimée (effet d''origine ' + $backup.GetValue($v) + ' plus enregistré)')
                         } elseif (Test-HasValue $backup $v) {
                             Copy-RegValue $backup $fx $v
                             Write-Host ('    ' + $v + ' : valeur d''origine restaurée (' + (($backup.GetValue($v, $null, 'DoNotExpandEnvironmentNames')) -join ', ') + ')')

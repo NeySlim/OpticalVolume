@@ -397,6 +397,46 @@ try {
     Assert-True ($diff.Count -eq 0) 'FxProperties simulé identique aux valeurs réelles d''origine' ($diff -join ' ; ')
 
     # ---------------------------------------------------------------------------------
+    # Ces cas ne modifient que l'arbre simulé sous HKCU.
+    Write-Section '4b. Effet d''origine plus enregistré, sauvegarde périmée'
+    $code = Invoke-Ov @('/install', $EndpointGuid, '/replace')
+    Assert-True ($code -eq 0) 'réinstallation : code de sortie 0' "obtenu $code"
+    $ghost = '{' + [guid]::NewGuid().ToString().ToUpperInvariant() + '}'
+    $bk = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("$SimRoot\HKLM\$BackupPath", $true)
+    if ($null -ne $bk) {
+        $bk.SetValue($EfxName, $ghost, [Microsoft.Win32.RegistryValueKind]::String)
+        $bk.SetValue('AbsentValues', [string[]]@(), [Microsoft.Win32.RegistryValueKind]::MultiString)
+        $bk.Close()
+    }
+    $code = Invoke-Ov @('/remove', $EndpointGuid)
+    Assert-True ($code -eq 0) '/remove avec CLSID d''origine non enregistré : code 0' "obtenu $code"
+    $v = Get-SimValue $FxPath $EfxName
+    Assert-True ($null -eq $v) ',7 supprimé au lieu de pointer vers un CLSID non enregistré' "obtenu « $v »"
+
+    # Sauvegarde périmée : notre clé Endpoints existe mais ,7 n'est plus à nous (mise à jour de pilote).
+    $code = Invoke-Ov @('/install', $EndpointGuid, '/replace')
+    Assert-True ($code -eq 0) 'réinstallation : code de sortie 0' "obtenu $code"
+    $fxw = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("$SimRoot\HKLM\$FxPath", $true)
+    if ($null -ne $fxw) { $fxw.DeleteValue($EfxName, $false); $fxw.Close() }
+    $code = Invoke-Ov @('/install', $EndpointGuid)
+    Assert-True ($code -eq 0) 'installation sur ,7 libre avec ancienne clé Endpoints : code 0' "obtenu $code"
+    $absent = @(Get-SimValue $BackupPath 'AbsentValues')
+    Assert-True ($absent -contains $EfxName) 'Backup refaite depuis l''état actuel (,7 absente)' "obtenu « $($absent -join '|') »"
+    Assert-True ((Get-SimValue $EndpointKeyPath 'ReplacedClsid') -eq '') 'Endpoints : ReplacedClsid vide après réfection'
+    $code = Invoke-Ov @('/remove', $EndpointGuid)
+    Assert-True ($code -eq 0) '/remove : code 0' "obtenu $code"
+    Assert-True ($null -eq (Get-SimValue $FxPath $EfxName)) ',7 supprimé (absent avant la réinstallation)'
+    # Retour aux vraies valeurs pour la suite : la clé simulée sera recopiée depuis la vraie.
+    [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("$SimRoot\HKLM\$RenderPath\$EndpointGuid", $false)
+
+    # ---------------------------------------------------------------------------------
+    Write-Section '4c. Dossier de simulation refusé'
+    $driveRoot = [IO.Path]::GetPathRoot($WorkDir)
+    Write-Host ("  > OpticalVolume.exe /simulate $driveRoot /restart-audio") -ForegroundColor DarkGray
+    $code = Invoke-Program $ExePath @('/simulate', $driveRoot, '/restart-audio')
+    Assert-True ($code -eq 9) "racine de lecteur $driveRoot : code 9" "obtenu $code"
+
+    # ---------------------------------------------------------------------------------
     Write-Section '5. GUID inexistant ou mal formé'
     $unknown = '{' + [guid]::NewGuid().ToString() + '}'
     $code = Invoke-Ov @('/install', $unknown)

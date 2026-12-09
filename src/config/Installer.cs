@@ -394,6 +394,16 @@ namespace OpticalVolume
                 string export = Backup.ExportFx(ctx, guid);
                 Journal.Write(guid + " : FxProperties exporté dans " + export);
 
+                // Notre clé existe mais ,7 n'est plus à nous (mise à jour de pilote, autre
+                // logiciel) : la sauvegarde décrit un état disparu. On la jette et on refait
+                // Endpoints\{guid} et Backup depuis l'état courant.
+                if (!ours && hasEndpointKey)
+                {
+                    Journal.Write(guid + " : avertissement, sauvegarde périmée (l'emplacement EFX ne contient plus OpticalVolume) ; elle est refaite depuis l'état actuel");
+                    ctx.DeleteKeyTree(epPath);
+                    hasEndpointKey = false;
+                }
+
                 if (!hasEndpointKey)
                 {
                     string name, desc, hwid;
@@ -470,18 +480,51 @@ namespace OpticalVolume
             }
         }
 
-        // Remplacement d'un fichier éventuellement chargé (8.1) : renommage puis suppression différée.
+        // Remplacement d'un fichier éventuellement chargé (8.1). La nouvelle version est d'abord
+        // écrite sous un nom temporaire : l'ancienne n'est déplacée qu'une fois la copie réussie,
+        // et remise en place si le renommage final échoue.
         static void ReplaceFile(OvContext ctx, string path, byte[] data)
         {
-            if (File.Exists(path))
+            if (!File.Exists(path))
             {
-                byte[] old = File.ReadAllBytes(path);
-                if (SameBytes(old, data)) return;
-                string renamed = path + ".old-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss");
-                File.Move(path, renamed);
-                DeleteOrSchedule(ctx, renamed);
+                File.WriteAllBytes(path, data);
+                return;
             }
-            File.WriteAllBytes(path, data);
+            byte[] old = File.ReadAllBytes(path);
+            if (SameBytes(old, data)) return;
+            string stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+            string temp = path + ".new-" + stamp;
+            string renamed = path + ".old-" + stamp;
+            try
+            {
+                File.WriteAllBytes(temp, data);
+            }
+            catch (Exception)
+            {
+                try { File.Delete(temp); } catch (Exception) { }
+                throw;
+            }
+            try
+            {
+                File.Move(path, renamed);
+            }
+            catch (Exception)
+            {
+                try { File.Delete(temp); } catch (Exception) { }
+                throw;
+            }
+            try
+            {
+                File.Move(temp, path);
+            }
+            catch (Exception)
+            {
+                try { File.Move(renamed, path); }
+                catch (Exception ex) { Journal.Write("impossible de remettre " + path + " en place : " + ex.Message); }
+                try { File.Delete(temp); } catch (Exception) { }
+                throw;
+            }
+            DeleteOrSchedule(ctx, renamed);
         }
 
         static bool SameBytes(byte[] a, byte[] b)
@@ -556,9 +599,13 @@ namespace OpticalVolume
                 using (RegistryKey fx = ctx.OpenFxRead(guid)) ours = IsOurClsid(ReadClsid(fx, RegistryNames.FxEndpoint));
                 if (ours)
                 {
-                    string export = Backup.ExportFx(ctx, guid);
-                    Journal.Write(guid + " : FxProperties exporté dans " + export);
-                    using (RegistryKey fx = ctx.OpenFxWritable(guid)) Backup.Restore(ctx, epPath, fx);
+                    // OpenFxWritable d'abord : en simulation, c'est lui qui copie la vraie clé
+                    // dans l'arbre simulé, que l'export lit ensuite.
+                    using (RegistryKey fx = ctx.OpenFxWritable(guid))
+                    {
+                        ExportBeforeCleanup(ctx, guid, " : FxProperties exporté dans ");
+                        Backup.Restore(ctx, epPath, fx);
+                    }
                     Journal.Write(guid + " : retiré, valeurs d'origine restaurées");
                 }
                 else
@@ -635,15 +682,30 @@ namespace OpticalVolume
             return result;
         }
 
+        // Export .reg avant un retrait ou un balayage : utile mais non bloquant. La restauration
+        // s'appuie sur la clé Backup ; un échec de l'export (disque plein, reg.exe bloqué) ne doit
+        // pas laisser le module sur la sortie.
+        static void ExportBeforeCleanup(OvContext ctx, string guid, string successText)
+        {
+            try
+            {
+                string export = Backup.ExportFx(ctx, guid);
+                Journal.Write(guid + successText + export);
+            }
+            catch (Exception ex)
+            {
+                Journal.Write(guid + " : avertissement, export .reg impossible (" + ex.Message + ") ; retrait poursuivi");
+            }
+        }
+
         static void SweepEndpoint(OvContext ctx, string guid)
         {
             bool found;
             using (RegistryKey fx = ctx.OpenFxRead(guid)) found = fx != null && ContainsOurClsid(fx);
             if (!found) return;
-            string export = Backup.ExportFx(ctx, guid);
-            Journal.Write(guid + " : CLSID résiduel trouvé, FxProperties exporté dans " + export);
             using (RegistryKey fx = ctx.OpenFxWritable(guid))
             {
+                ExportBeforeCleanup(ctx, guid, " : CLSID résiduel trouvé, FxProperties exporté dans ");
                 foreach (string name in fx.GetValueNames())
                 {
                     if (!name.StartsWith(RegistryNames.FxPrefix, StringComparison.OrdinalIgnoreCase)) continue;
@@ -677,9 +739,24 @@ namespace OpticalVolume
             {
                 if (string.Equals(Path.GetFullPath(file), self, StringComparison.OrdinalIgnoreCase))
                 {
-                    // L'exe en cours d'exécution se programme lui-même pour suppression au redémarrage.
-                    if (!ctx.Simulated && NativeMethods.MoveFileEx(file, null, NativeMethods.MOVEFILE_DELAY_UNTIL_REBOOT))
-                        Journal.Write("suppression programmée au redémarrage : " + file);
+                    // L'exe en cours d'exécution se renomme puis programme la suppression du fichier
+                    // renommé au redémarrage : une réinstallation avant ce redémarrage ne sera pas
+                    // effacée. Si le renommage échoue, l'exe reste en place (sans danger).
+                    if (ctx.Simulated) continue;
+                    string renamedSelf = file + ".old-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+                    try
+                    {
+                        File.Move(file, renamedSelf);
+                    }
+                    catch (Exception ex)
+                    {
+                        Journal.Write("exe en cours d'exécution laissé en place (" + ex.Message + ") : " + file);
+                        continue;
+                    }
+                    if (NativeMethods.MoveFileEx(renamedSelf, null, NativeMethods.MOVEFILE_DELAY_UNTIL_REBOOT))
+                        Journal.Write("suppression programmée au redémarrage : " + renamedSelf);
+                    else
+                        Journal.Write("impossible de programmer la suppression de " + renamedSelf);
                     continue;
                 }
                 try

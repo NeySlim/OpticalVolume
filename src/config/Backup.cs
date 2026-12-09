@@ -73,11 +73,32 @@ namespace OpticalVolume
                     if (isAbsent)
                         fx.DeleteValue(name, false);
                     else if (HasValue(backup, name))
-                        CopyValue(backup, fx, name, name);
+                    {
+                        string saved = name == RegistryNames.FxEndpoint ? Installer.ReadClsid(backup, name) : null;
+                        if (!string.IsNullOrEmpty(saved) && !IsClsidRegistered(saved))
+                        {
+                            // L'effet d'origine a été désinstallé depuis : ne jamais pointer la sortie
+                            // vers un CLSID non enregistré (8.5).
+                            fx.DeleteValue(name, false);
+                            Journal.Write("valeur d'origine " + saved + " non restaurée (CLSID plus enregistré) : "
+                                + name + " supprimée");
+                        }
+                        else
+                            CopyValue(backup, fx, name, name);
+                    }
                     else if (name == RegistryNames.FxEndpoint)
                         fx.DeleteValue(name, false); // sauvegarde incohérente : ne jamais laisser notre CLSID
                 }
             }
+        }
+
+        // Vrai si le CLSID a une clé InprocServer32 dans le vrai HKLM (vue 64 bits, lecture seule ;
+        // aussi en simulation, car les effets tiers ne sont enregistrés que là).
+        public static bool IsClsidRegistered(string clsid)
+        {
+            if (!Installer.IsValidGuid(clsid)) return false;
+            using (RegistryKey k = OvContext.OpenRealRead(@"SOFTWARE\Classes\CLSID\" + clsid + @"\InprocServer32"))
+                return k != null;
         }
 
         // Export intégral de FxProperties par reg.exe avant chaque modification. Renvoie le fichier.

@@ -83,6 +83,13 @@ namespace OpticalVolume
                     error = "dossier de simulation invalide : " + args[1];
                     return false;
                 }
+                if (!IsSafeSimulationFolder(cl.SimulationFolder))
+                {
+                    // Le journal de l'erreur ne doit pas non plus aller dans ce dossier.
+                    error = "dossier de simulation refusé (racine de lecteur ou vrais dossiers système) : " + cl.SimulationFolder;
+                    cl.SimulationFolder = null;
+                    return false;
+                }
                 i = 2;
             }
             if (i >= args.Length) return true; // interface
@@ -136,6 +143,31 @@ namespace OpticalVolume
                     error = "verbe inconnu : " + args[i - 1];
                     return false;
             }
+        }
+
+        // Refuse une racine de lecteur et tout dossier dont les sous-dossiers ProgramData ou
+        // ProgramFiles seraient les vrais dossiers de Windows (la simulation écrirait alors
+        // dans le vrai %ProgramData%\OpticalVolume).
+        static bool IsSafeSimulationFolder(string full)
+        {
+            string trimmed = full.TrimEnd('\\', '/');
+            string root = Path.GetPathRoot(full);
+            if (string.IsNullOrEmpty(trimmed) || root == null
+                || string.Equals(trimmed, root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                return false;
+            string[,] pairs = {
+                { "ProgramData", Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) },
+                { "ProgramFiles", Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) }
+            };
+            for (int p = 0; p < pairs.GetLength(0); p++)
+            {
+                string real = pairs[p, 1];
+                if (string.IsNullOrEmpty(real)) continue;
+                string sim = Path.GetFullPath(Path.Combine(full, pairs[p, 0]));
+                if (string.Equals(sim.TrimEnd('\\'), Path.GetFullPath(real).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            return true;
         }
 
         static int RunVerb(OvContext ctx, CommandLine cl)
