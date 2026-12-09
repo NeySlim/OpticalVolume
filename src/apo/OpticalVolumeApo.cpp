@@ -7,6 +7,7 @@
 
 #include "AudioMediaType.h"
 #include "OpticalVolumeShared.h"
+#include "ProductKey.h"
 #include "Trace.h"
 #include "VolumeShared.h"
 #include "VolumeWorker.h"
@@ -924,6 +925,11 @@ STDMETHODIMP OpticalVolumeApo::LockForProcess(UINT32 u32NumInputConnections,
         if (!m_everLocked)
         {
             m_everLocked = true;
+            // Plafond lu ici, hors temps réel, avant le fil de travail et avant le gain de
+            // départ : une notification de volume, reçue avant ou juste après le verrouillage,
+            // ne publie jamais une cible sans plafond. Le fil surveille ensuite la clé.
+            if (!m_discoveryOnly && m_endpointGuid[0] != L'\0')
+                m_shared->SetCeiling(ReadCeilingTenths(m_endpointGuid));
             // Jamais de démarrage à plein volume : silence, ou dernier gain connu de la sortie
             // s'il est récent (reconstruction du graphe) ; sinon le volume a pu changer.
             float cached = 0.0f;

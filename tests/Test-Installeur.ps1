@@ -128,6 +128,11 @@ $expected = @(
 foreach ($e in $expected) {
     Assert-True ($text.Contains($e[0])) $e[1] "attendu : $($e[0])"
 }
+# Code 8 à /uninstall : sorties rétablies, son non redémarré. Nettoyage normal et message
+# « redémarrez Windows », pas le message d'échec.
+$code8 = "(?s)else if Code = 8 then begin\s*\{[^}]*\}\s*NettoyerDonnees\(DossiersGardes\);\s*" +
+         "if not UninstallSilent then\s*MsgBox\(CustomMessage\('OvDesinstRedemarrer'\), mbInformation, MB_OK\);\s*end else if Code = 10"
+Assert-True ($text -match $code8) 'désinstallation : code 8 traité à part (nettoyage normal, « redémarrez Windows »)'
 Assert-True (-not $text.Contains('RegDeleteKeyIncludingSubkeys')) 'aucune suppression de clé de registre par Inno'
 # Langues : « en » en premier (langue par défaut), chaque message propre au script dans les deux
 # langues, et tout message cité par {cm:…} ou CustomMessage('…') défini.

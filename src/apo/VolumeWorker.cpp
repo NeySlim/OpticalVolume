@@ -212,7 +212,8 @@ public:
     {
         const Timings& timings = GetTimings();
         const ULONGLONG t0 = m_ctx.lockTick;
-        // Le plafond est lu avant tout : une valeur publiée ensuite le reçoit déjà.
+        // Plafond déjà lu par LockForProcess avant le démarrage du fil ; ici la clé est ouverte
+        // et surveillée, et un changement survenu entre-temps est appliqué.
         RefreshCeiling(GetTickCount64());
 
         const HANDLE handles[3] = { m_shared.stopEvent, m_shared.wakeEvent, m_ceilingEvent };

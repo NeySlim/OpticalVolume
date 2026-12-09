@@ -80,4 +80,14 @@ LONG OpenSettingsKey(const wchar_t* endpointGuid, REGSAM access, HKEY* key, wcha
     return OpenProductKey(sub, access, key, described, describedChars);
 }
 
+DWORD ReadCeilingTenths(const wchar_t* endpointGuid)
+{
+    HKEY key = nullptr;
+    if (OpenSettingsKey(endpointGuid, KEY_QUERY_VALUE, &key, nullptr, 0) != ERROR_SUCCESS) return 0;
+    DWORD tenths = 0;
+    const LONG result = ReadStrictDword(key, kCeilingValue, &tenths);
+    RegCloseKey(key);
+    return (result == ERROR_SUCCESS && tenths <= kCeilingMaxTenthsDb) ? tenths : 0;
+}
+
 } // namespace ov

@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.AccessControl;
 using Microsoft.Win32;
 
 namespace OpticalVolume
@@ -132,6 +133,15 @@ namespace OpticalVolume
         {
             if (!Simulated) return OpenRealRead(path);
             using (RegistryKey hkcu = SimHkcu()) return hkcu.OpenSubKey(SimPath(path), false);
+        }
+
+        // Comme OpenRead, avec KEY_QUERY_VALUE seul (lecture des valeurs, sans énumération des
+        // sous-clés) : le strict nécessaire pour lire Settings\{guid} (§ 11.1).
+        public RegistryKey OpenReadValues(string path)
+        {
+            using (RegistryKey racine = Simulated ? SimHkcu() : RealHklm())
+                return racine.OpenSubKey(Simulated ? SimPath(path) : path, RegistryKeyPermissionCheck.ReadSubTree,
+                    RegistryRights.QueryValues);
         }
 
         RegistryKey OpenSimRead(string path)

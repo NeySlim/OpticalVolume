@@ -89,7 +89,8 @@ public:
     void SeedFromCache(float gain);
     // Plafond de la sortie (DESIGN-V2 § 11.1) en dixièmes de dB d'atténuation, déjà validé
     // (0 à kCeilingMaxTenthsDb ; toute autre valeur est ramenée à 0). Republie aussitôt le
-    // gain cible. Appelée par le fil de travail seulement.
+    // gain cible. Appelée hors temps réel : par le premier LockForProcess, avant le démarrage
+    // du fil de travail, puis par le fil de travail.
     void SetCeiling(uint32_t tenthsDb);
 
     // Demande au fil de travail de relire les dB via IAudioEndpointVolume.
@@ -103,7 +104,7 @@ public:
     // est lu par le temps réel, qui suit la cible avec la rampe habituelle.
     std::atomic<float> targetGain{ 0.0f };
     // Plafond : gain linéaire 10^(-X/20) multiplié au moment de publier, et sa valeur en
-    // dixièmes de dB (fichier d'état). 1.0 / 0 tant que le fil n'a rien lu.
+    // dixièmes de dB (fichier d'état). 1.0 / 0 avant le premier LockForProcess.
     std::atomic<float> ceilingGain{ 1.0f };
     std::atomic<uint32_t> ceilingTenthsDb{ 0 };
     // 0 = aucune valeur, 1 = valeur réelle, 2 = gain de secours.

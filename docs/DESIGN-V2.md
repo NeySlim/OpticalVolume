@@ -1295,9 +1295,12 @@ secours. X va de 0 (aucune limite, valeur par défaut) à 40 dB, par pas de 0,5 
 (REG_DWORD, dixièmes de dB d'atténuation, 0 à 400 ; absente = 0).
 - La clé `Settings\{guid}` est créée par le moteur à `/install` (et supprimée à `/remove`
   et `/uninstall`), avec une ACL explicite : SYSTEM et Administrateurs contrôle total ;
-  Utilisateurs **lecture + écriture de valeurs seulement** (`QueryValues | SetValue |
-  Notify | ReadPermissions`), sans création de sous-clé ni de lien. L'appli règle donc
-  le plafond **sans élévation**, et un utilisateur ne peut rien y créer d'autre.
+  Utilisateurs **lecture + écriture de valeurs seulement** (`ReadKey | SetValue`, 2.0.1),
+  sans création de sous-clé ni de lien. La clé parente `Settings` reçoit sa propre ACL
+  (mêmes entrées, Utilisateurs `ReadKey`). L'appli lit avec `KEY_QUERY_VALUE` seul et
+  écrit avec `KEY_SET_VALUE` seul : elle règle donc le plafond **sans élévation**, et un
+  utilisateur ne peut rien y créer d'autre. `/register` remet ces ACL sur les clés
+  `Settings` existantes (réparation de la 2.0.0, voir la fin du document).
 - Le module ne fait confiance à rien : type REG_DWORD exigé, valeur bornée à 0–400,
   toute erreur = 0.
 - Pour les tests, la base `HKLM\SOFTWARE\OpticalVolume` est redirigée par la même
@@ -1305,6 +1308,8 @@ secours. X va de 0 (aucune limite, valeur par défaut) à 40 dB, par pas de 0,5 
   `OPTICALVOLUME_REGKEY` puisqu'elle sert aux deux).
 
 **Lecture par le module, sans redémarrer le son.**
+- Le premier `LockForProcess` lit la valeur (hors temps réel) avant de démarrer le fil de
+  travail : aucune notification de volume ne peut publier une cible sans plafond (2.0.1).
 - Le fil de travail ouvre `Settings\{guid}` au démarrage, lit la valeur, puis arme
   `RegNotifyChangeKeyValue(REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC,
   asynchrone, événement)`. L'événement rejoint l'attente existante du fil ; à chaque
@@ -1339,7 +1344,9 @@ place sans intervention. Rien ne tourne en permanence : une tâche planifiée la
 moteur, qui fait le travail et s'arrête.
 
 **Tâche planifiée** `\OpticalVolume\Suivi`, compte SYSTEM, niveau le plus élevé,
-`MultipleInstancesPolicy=IgnoreNew`, limite d'exécution 2 minutes, action
+`MultipleInstancesPolicy=IgnoreNew`, limite d'exécution 5 minutes (2.0.1 : au-delà du
+pire cas du moteur, attente du mutex, arrêt du service jusqu'à 60 s, essais de
+démarrage ; `/register` recrée la tâche avec `/F`), action
 `"<InstallDir>\OpticalVolumeMoteur.exe" /follow`. Déclencheurs :
 1. au démarrage de Windows (délai 30 s) ;
 2. à l'ouverture de session de tout utilisateur ;
@@ -1368,13 +1375,17 @@ dossier simulé et vérifié par le test).
 4. s'il n'a rien modifié : fin, code 0, sans rien toucher (idempotent : le redémarrage du
    son qu'il provoque redéclenche la tâche, qui ne doit alors rien faire) ;
 5. s'il a modifié quelque chose : **règle du redémarrage du son** — il ne redémarre le
-   son que si aucune session audio n'est active sur aucune sortie Render
-   (`IAudioSessionManager2` / `IAudioSessionEnumerator`, état `AudioSessionStateActive`,
-   en ignorant les sons système) ; en cas de doute ou d'erreur, il ne redémarre pas. Sans
+   son que si aucune sortie Render active ne joue de son (2.0.1 : crête-mètre de chaque
+   sortie, `IAudioMeterInformation::GetPeakValue` sur l'`IMMDevice`, relevé 10 fois en
+   900 ms ; un seul relevé au-dessus du seuil de 0,0001 (−80 dB) sur une seule sortie =
+   son en cours ; le seuil écarte les signaux de maintien inaudibles de type Sound Keeper,
+   qui empêchent la sortie de s'endormir (relevés à 0,000006, environ −104 dB) ; mesure
+   indépendante de la session Windows, contrairement à l'énumération des sessions de la
+   2.0.0 faite depuis la session 0) ; un relevé NaN ou toute erreur d'activation ou de
+   lecture : pas de redémarrage. La crête maximale de chaque sortie, le seuil et la décision
+   sont journalisés. Sans
    redémarrage, il écrit `Pending\{guid}` : l'appli affiche « en attente du redémarrage
-   du son » et le réglage prend effet au prochain redémarrage du son ou de Windows.
-   Le lot vérifie sur machine, **sans rien modifier**, ce que voit l'énumération des
-   sessions depuis un processus non interactif, et documente la limite constatée ;
+   du son » et le réglage prend effet au prochain redémarrage du son ou de Windows ;
 6. journal `[follow]` : chaque sortie examinée, la décision et sa raison.
 
 **Réglage.** `HKLM\SOFTWARE\OpticalVolume\FollowEnabled` (REG_DWORD, absent = 1). Verbe
@@ -1455,3 +1466,22 @@ aucune protection contre des situations qui n'existent pas.
   d'InfoBar `IbPrototype`, plus de détection dans la lecture des sorties, plus de texte
   associé. Le dossier `prototype/` du dépôt est supprimé (il reste dans l'historique git).
 - Règle pour la suite : ne pas ajouter de fonction « au cas où » sans besoin exprimé.
+
+### Corrections de la 2.0.1 (l'emportent sur tout ce qui précède)
+
+1. **Plafond illisible par l'appli.** L'ACL de la 2.0.0 sur `Settings\{guid}` ne donnait pas
+   `KEY_ENUMERATE_SUB_KEYS` aux Utilisateurs, alors que l'appli ouvrait la clé avec `KEY_READ` :
+   accès refusé avalé, « Aucune limite » toujours affiché, plafond impossible à retirer. L'appli
+   lit désormais avec `KEY_QUERY_VALUE` seul ; le moteur donne `ReadKey | SetValue` sur
+   `Settings\{guid}` et `ReadKey` sur `Settings` ; `/register` remet ces ACL sur les clés
+   existantes. `tests\Logique` pose réellement ces ACL sur une clé de l'arbre simulé et y fait
+   lire et écrire l'appli.
+2. **Règle du redémarrage du son** : crête-mètre des sorties au lieu des sessions (§ 11.2).
+   Seuil du son en cours : 0,0001 (−80 dB). Variable de simulation : `OPTICALVOLUME_SIM_SON`
+   (crête maximale simulée, comparée au seuil ; absente ou illisible = doute, pas de
+   redémarrage).
+3. **Désinstallation, code 8** (sorties rétablies, son non redémarré) : nettoyage normal de
+   ProgramData et message « redémarrez Windows » (anglais et français).
+4. **Tâche de suivi** : limite d'exécution 5 minutes (§ 11.2).
+5. **Plafond au démarrage d'une instance** : lu par `LockForProcess` avant le fil (§ 11.1) ;
+   banc T39.

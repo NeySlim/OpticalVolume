@@ -23,4 +23,8 @@ LONG ReadStrictDword(HKEY key, const wchar_t* name, DWORD* value);
 LONG OpenSettingsKey(const wchar_t* endpointGuid, REGSAM access, HKEY* key, wchar_t* described,
                      size_t describedChars);
 
+// Plafond de la sortie (Settings\{guid}\CeilingTenthsDb) en dixièmes de dB, validé comme le
+// fait le fil de travail : REG_DWORD de 0 à kCeilingMaxTenthsDb, toute erreur = 0.
+DWORD ReadCeilingTenths(const wchar_t* endpointGuid);
+
 } // namespace ov

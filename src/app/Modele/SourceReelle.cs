@@ -87,7 +87,7 @@ internal sealed class SourceReelle : ISourceEtat, IDisposable
         int code = ExitCodes.Success;
         foreach (string id in ids)
         {
-            int erreur = EcrirePlafond(id, dixiemes);
+            int erreur = EcriturePlafond.Ecrire(chemins, id, dixiemes);
             if (erreur == Natif.ERROR_SUCCESS)
             {
                 continue;
@@ -107,26 +107,6 @@ internal sealed class SourceReelle : ISourceEtat, IDisposable
     {
         string chemin = OvChemins.SettingsPath(guid);
         return chemins.Simulated ? @"HKEY_CURRENT_USER\" + OvChemins.SimPath(chemin) : @"HKEY_LOCAL_MACHINE\" + chemin;
-    }
-
-    /// <summary>Ouvre Settings\{guid} existante (jamais créée par l'appli) avec SetValue seul, puis écrit le DWORD.</summary>
-    private int EcrirePlafond(string guid, uint dixiemes)
-    {
-        nint racine = chemins.Simulated ? Natif.HKEY_CURRENT_USER : Natif.HKEY_LOCAL_MACHINE;
-        string chemin = chemins.Simulated ? OvChemins.SimPath(OvChemins.SettingsPath(guid)) : OvChemins.SettingsPath(guid);
-        int erreur = Natif.RegOpenKeyEx(racine, chemin, 0, Natif.KEY_SET_VALUE | Natif.KEY_WOW64_64KEY, out nint cle);
-        if (erreur != Natif.ERROR_SUCCESS)
-        {
-            return erreur;
-        }
-        try
-        {
-            return Natif.RegSetValueEx(cle, RegistryNames.CeilingValue, 0, Natif.REG_DWORD, dixiemes, sizeof(uint));
-        }
-        finally
-        {
-            Natif.RegCloseKey(cle);
-        }
     }
 
     // ---- Rapport de diagnostic (§ 4.8) ----

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Security;
 using System.Text;
@@ -13,9 +14,21 @@ namespace OpticalVolume
 {
     static class Suivi
     {
-        // Variable lue en simulation seulement : « 0 » = aucune session audio active, toute autre
-        // valeur ou absence = des sessions sont actives (cas du doute : pas de redémarrage).
-        public const string SimSessionsEnv = "OPTICALVOLUME_SIM_SESSIONS";
+        // Variable lue en simulation seulement : crête maximale simulée des sorties, nombre en
+        // notation invariante (« 0 », « 0.000006 », « 0.01 »), comparée au seuil comme une vraie
+        // mesure. Absence, valeur illisible ou NaN = doute : pas de redémarrage.
+        public const string SimSonEnv = "OPTICALVOLUME_SIM_SON";
+
+        // Règle du redémarrage du son : crête-mètre de chaque sortie relevé 10 fois en 1 s environ.
+        const int RelevesCretes = 10;
+        const int IntervalleCretesMs = 100;
+
+        // Seuil du « son en cours » : 0,0001 (−80 dB pleine échelle). Une crête nulle ne suffit
+        // pas comme critère : des utilitaires comme Sound Keeper jouent en permanence un signal
+        // de maintien inaudible (relevé à 0,000006, environ −104 dB) pour empêcher la sortie de
+        // s'endormir ; avec ce critère, le son ne serait jamais redémarré. Seule une crête
+        // strictement supérieure au seuil compte comme du son en cours.
+        const float SeuilSonEnCours = 0.0001f;
 
         // Déclencheur sur événement : Microsoft-Windows-Audio/Operational, ID 65 (« état du
         // périphérique audio modifié »), restreint à une sortie de rendu (flow = 0) qui devient
@@ -139,7 +152,7 @@ namespace OpticalVolume
                 return ExitCodes.Success;
             }
 
-            // 5. Règle du redémarrage du son : seulement si aucune session audio n'est active.
+            // 5. Règle du redémarrage du son : seulement si aucune sortie ne joue de son.
             string why;
             if (CanRestartAudio(ctx, out why))
             {
@@ -168,34 +181,56 @@ namespace OpticalVolume
             }
         }
 
+        // Le crête-mètre mesure le signal de la sortie elle-même, tous flux mélangés : il ne
+        // dépend pas de la session Windows de l'application qui joue (la tâche tourne en SYSTEM,
+        // session 0). Le moindre relevé au-dessus du seuil, un relevé NaN ou la moindre erreur :
+        // pas de redémarrage.
         static bool CanRestartAudio(OvContext ctx, out string why)
         {
+            string seuil = "seuil " + Nombre(SeuilSonEnCours);
             if (ctx.Simulated)
             {
-                string v = Environment.GetEnvironmentVariable(SimSessionsEnv);
-                if (v == "0")
+                string v = Environment.GetEnvironmentVariable(SimSonEnv);
+                float simulee;
+                if (v == null || !float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out simulee)
+                    || float.IsNaN(simulee))
                 {
-                    why = "simulation, aucune session active (" + SimSessionsEnv + "=0)";
-                    return true;
+                    why = "simulation, doute (" + SimSonEnv + " absente, illisible ou NaN)";
+                    return false;
                 }
-                why = "simulation, sessions supposées actives";
-                return false;
+                return Decider("simulation, crête maximale " + Nombre(simulee) + ", " + seuil, simulee, out why);
             }
-            BilanSessions b = CoreAudio.LireSessions();
-            foreach (string d in b.Details) Journal.Write("sessions : " + d);
-            string bilan = b.Sorties + " sortie(s) active(s), " + b.Sessions + " session(s), " + b.Actives + " active(s) hors sons système";
+            BilanCretes b = CoreAudio.LireCretes(RelevesCretes, IntervalleCretesMs);
+            foreach (string d in b.Details) Journal.Write("crête-mètre : " + d);
+            string bilan = b.Sorties + " sortie(s) active(s), " + RelevesCretes + " relevés en "
+                + (RelevesCretes - 1) * IntervalleCretesMs + " ms, crête maximale " + Nombre(b.CreteMax) + ", " + seuil;
             if (b.Erreur)
             {
                 why = "doute (" + bilan + ", erreur de lecture)";
                 return false;
             }
-            if (b.Actives > 0)
+            if (b.NaN)
             {
-                why = "son en cours (" + bilan + ")";
+                why = "doute (" + bilan + ", relevé NaN)";
                 return false;
             }
-            why = "aucune session active (" + bilan + ")";
+            return Decider(bilan, b.CreteMax, out why);
+        }
+
+        static bool Decider(string bilan, float creteMax, out string why)
+        {
+            if (creteMax > SeuilSonEnCours)
+            {
+                why = "son en cours (" + bilan + ", crête au-dessus du seuil)";
+                return false;
+            }
+            why = "aucun son en cours (" + bilan + ", crêtes sous le seuil)";
             return true;
+        }
+
+        static string Nombre(float f)
+        {
+            return f.ToString("0.000000", CultureInfo.InvariantCulture);
         }
 
         // ---------------------------------------------------------------- /set-follow
@@ -215,7 +250,8 @@ namespace OpticalVolume
         // ---------------------------------------------------------------- tâche planifiée
 
         // XML de la tâche (schéma Task Scheduler 1.2) : compte SYSTEM, niveau le plus élevé,
-        // une instance à la fois, 2 minutes au plus ; démarrage (30 s), ouverture de session,
+        // une instance à la fois, 5 minutes au plus (pire cas du moteur : attente du mutex, arrêt du
+        // service jusqu'à 60 s, essais de démarrage) ; démarrage (30 s), ouverture de session,
         // événement 65 d'une sortie de rendu devenue active.
         public static string TaskXml(string enginePath)
         {
@@ -252,7 +288,7 @@ namespace OpticalVolume
             sb.Append("    <Hidden>false</Hidden>\r\n");
             sb.Append("    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n");
             sb.Append("    <WakeToRun>false</WakeToRun>\r\n");
-            sb.Append("    <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>\r\n");
+            sb.Append("    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>\r\n");
             sb.Append("    <Priority>7</Priority>\r\n");
             sb.Append("  </Settings>\r\n");
             sb.Append("  <Actions Context=\"Author\">\r\n");

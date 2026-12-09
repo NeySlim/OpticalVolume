@@ -1,10 +1,11 @@
 // Interop COM minimal avec MMDevAPI : énumération des sorties, volume du point de terminaison et
-// sessions audio (règle du redémarrage du son de /follow, DESIGN-V2 § 11.2).
-// Ordre des méthodes = ordre des vtables de mmdeviceapi.h, endpointvolume.h et audiopolicy.h
-// (SDK 10.0.26100.0). En interop COM, une interface dérivée redéclare les méthodes de sa base.
+// crête-mètre (règle du redémarrage du son de /follow, DESIGN-V2 § 11.2).
+// Ordre des méthodes = ordre des vtables de mmdeviceapi.h et endpointvolume.h (SDK 10.0.26100.0).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace OpticalVolume
 {
@@ -56,44 +57,15 @@ namespace OpticalVolume
         [PreserveSig] int GetVolumeRange(out float minDb, out float maxDb, out float incrementDb);
     }
 
-    // IAudioSessionManager2 (méthodes de IAudioSessionManager redéclarées en tête).
-    [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAudioSessionManager2
+    // Crête-mètre de la sortie : signal mélangé de tous les flux, quels que soient la session
+    // Windows et le processus qui jouent.
+    [Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioMeterInformation
     {
-        [PreserveSig] int GetAudioSessionControl(IntPtr sessionGuid, int streamFlags, out IntPtr sessionControl);
-        [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionGuid, int streamFlags, out IntPtr audioVolume);
-        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessionEnum);
-        [PreserveSig] int RegisterSessionNotification(IntPtr notification);
-        [PreserveSig] int UnregisterSessionNotification(IntPtr notification);
-        [PreserveSig] int RegisterDuckNotification([MarshalAs(UnmanagedType.LPWStr)] string sessionId, IntPtr duckNotification);
-        [PreserveSig] int UnregisterDuckNotification(IntPtr duckNotification);
-    }
-
-    [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAudioSessionEnumerator
-    {
-        [PreserveSig] int GetCount(out int count);
-        [PreserveSig] int GetSession(int index, out IAudioSessionControl2 session);
-    }
-
-    // IAudioSessionControl2 (méthodes de IAudioSessionControl redéclarées en tête).
-    [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAudioSessionControl2
-    {
-        [PreserveSig] int GetState(out int state);
-        [PreserveSig] int GetDisplayName(out IntPtr name);
-        [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr eventContext);
-        [PreserveSig] int GetIconPath(out IntPtr path);
-        [PreserveSig] int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string path, IntPtr eventContext);
-        [PreserveSig] int GetGroupingParam(out Guid groupingParam);
-        [PreserveSig] int SetGroupingParam(ref Guid groupingParam, IntPtr eventContext);
-        [PreserveSig] int RegisterAudioSessionNotification(IntPtr notifications);
-        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr notifications);
-        [PreserveSig] int GetSessionIdentifier(out IntPtr id);
-        [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);
-        [PreserveSig] int GetProcessId(out int pid);
-        [PreserveSig] int IsSystemSoundsSession();
-        [PreserveSig] int SetDuckingPreference([MarshalAs(UnmanagedType.Bool)] bool optOut);
+        [PreserveSig] int GetPeakValue(out float peak);
+        [PreserveSig] int GetMeteringChannelCount(out int count);
+        [PreserveSig] int GetChannelsPeakValues(int count, IntPtr peaks);
+        [PreserveSig] int QueryHardwareSupport(out int hardwareSupportMask);
     }
 
     // Une sortie vue par MMDevAPI, avec son volume lu au moment de l'énumération.
@@ -109,13 +81,13 @@ namespace OpticalVolume
         public bool Muted;
     }
 
-    // Bilan des sessions audio des sorties de rendu actives.
-    sealed class BilanSessions
+    // Bilan des crête-mètres des sorties de rendu actives.
+    sealed class BilanCretes
     {
         public int Sorties;               // sorties actives examinées
-        public int Sessions;              // sessions vues (sons système compris)
-        public int Actives;               // sessions actives hors sons système
-        public bool Erreur;               // au moins une lecture a échoué : situation douteuse
+        public float CreteMax;            // crête la plus haute relevée, toutes sorties confondues
+        public bool NaN;                  // au moins un relevé NaN
+        public bool Erreur;               // au moins une activation ou une lecture a échoué
         public List<string> Details = new List<string>();
     }
 
@@ -129,10 +101,6 @@ namespace OpticalVolume
         public const int DEVICE_STATEMASK_ALL = 0xF;
         const int CLSCTX_ALL = 23;
         const int ENDPOINT_HARDWARE_SUPPORT_VOLUME = 0x1;
-        const int AudioSessionStateActive = 1;
-        const int S_OK = 0;
-
-        static readonly Guid IidAudioSessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
 
         // Énumère les sorties de rendu (stateMask : DEVICE_STATE_*). Le volume n'est lu que pour
         // les sorties actives, et seulement si readVolume est vrai.
@@ -229,96 +197,73 @@ namespace OpticalVolume
             }
         }
 
-        // Sessions audio de toutes les sorties de rendu actives (§ 11.2, étape 5). Une session
-        // compte si son état est AudioSessionStateActive et si ce n'est pas la session des sons
-        // système. Toute erreur est notée dans Erreur : l'appelant ne redémarre alors pas le son.
-        public static BilanSessions LireSessions()
+        // Crête-mètre de chaque sortie de rendu active (§ 11.2, étape 5), relevé `releves` fois à
+        // `intervalleMs` d'intervalle. CreteMax : la crête la plus haute, toutes sorties
+        // confondues (la comparaison au seuil est faite par l'appelant). Un relevé NaN est noté
+        // dans NaN, toute erreur d'activation ou de lecture dans Erreur : l'appelant ne redémarre
+        // alors pas le son. Details : la crête maximale relevée par sortie.
+        public static BilanCretes LireCretes(int releves, int intervalleMs)
         {
-            BilanSessions b = new BilanSessions();
+            BilanCretes b = new BilanCretes();
+            List<IAudioMeterInformation> compteurs = new List<IAudioMeterInformation>();
+            List<string> ids = new List<string>();
             try
             {
                 ForEachDevice(DEVICE_STATE_ACTIVE, delegate(IMMDevice device, string id, int state)
                 {
                     b.Sorties++;
-                    Guid iid = IidAudioSessionManager2;
+                    Guid iid = typeof(IAudioMeterInformation).GUID;
                     object instance;
                     int hr = device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out instance);
                     if (hr != 0 || instance == null)
                     {
                         b.Erreur = true;
-                        b.Details.Add(id + " : Activate(IAudioSessionManager2) 0x" + hr.ToString("X8"));
+                        b.Details.Add(id + " : Activate(IAudioMeterInformation) 0x" + hr.ToString("X8"));
                         return;
                     }
-                    IAudioSessionManager2 manager = (IAudioSessionManager2)instance;
-                    try
+                    compteurs.Add((IAudioMeterInformation)instance);
+                    ids.Add(id);
+                });
+                float[] maxi = new float[compteurs.Count];
+                bool[] enErreur = new bool[compteurs.Count];
+                bool[] nan = new bool[compteurs.Count];
+                for (int r = 0; r < releves; r++)
+                {
+                    if (r > 0) Thread.Sleep(intervalleMs);
+                    for (int i = 0; i < compteurs.Count; i++)
                     {
-                        IAudioSessionEnumerator sessions;
-                        hr = manager.GetSessionEnumerator(out sessions);
-                        if (hr != 0 || sessions == null)
+                        if (enErreur[i]) continue;
+                        float crete;
+                        int hr = compteurs[i].GetPeakValue(out crete);
+                        if (hr != 0)
                         {
                             b.Erreur = true;
-                            b.Details.Add(id + " : GetSessionEnumerator 0x" + hr.ToString("X8"));
-                            return;
+                            enErreur[i] = true;
+                            b.Details.Add(ids[i] + " : GetPeakValue 0x" + hr.ToString("X8"));
+                            continue;
                         }
-                        try
+                        if (float.IsNaN(crete))
                         {
-                            int count;
-                            hr = sessions.GetCount(out count);
-                            if (hr != 0)
-                            {
-                                b.Erreur = true;
-                                b.Details.Add(id + " : GetCount 0x" + hr.ToString("X8"));
-                                return;
-                            }
-                            for (int i = 0; i < count; i++)
-                            {
-                                IAudioSessionControl2 session;
-                                hr = sessions.GetSession(i, out session);
-                                if (hr != 0 || session == null)
-                                {
-                                    b.Erreur = true;
-                                    b.Details.Add(id + " : GetSession(" + i + ") 0x" + hr.ToString("X8"));
-                                    continue;
-                                }
-                                try
-                                {
-                                    b.Sessions++;
-                                    int st;
-                                    hr = session.GetState(out st);
-                                    if (hr != 0)
-                                    {
-                                        b.Erreur = true;
-                                        b.Details.Add(id + " : GetState 0x" + hr.ToString("X8"));
-                                        continue;
-                                    }
-                                    bool system = session.IsSystemSoundsSession() == S_OK;
-                                    int pid;
-                                    if (session.GetProcessId(out pid) != 0) pid = -1;
-                                    if (st == AudioSessionStateActive && !system) b.Actives++;
-                                    if (st == AudioSessionStateActive)
-                                        b.Details.Add(id + " : session active, pid " + pid + (system ? " (sons système, ignorée)" : ""));
-                                }
-                                finally
-                                {
-                                    Marshal.ReleaseComObject(session);
-                                }
-                            }
+                            b.NaN = true;
+                            nan[i] = true;
+                            continue;
                         }
-                        finally
-                        {
-                            Marshal.ReleaseComObject(sessions);
-                        }
+                        if (crete > maxi[i]) maxi[i] = crete;
+                        if (crete > b.CreteMax) b.CreteMax = crete;
                     }
-                    finally
-                    {
-                        Marshal.ReleaseComObject(manager);
-                    }
-                });
+                }
+                for (int i = 0; i < compteurs.Count; i++)
+                    b.Details.Add(ids[i] + " : crête maximale " + maxi[i].ToString("0.000000", CultureInfo.InvariantCulture)
+                        + (nan[i] ? " (relevé NaN)" : "") + (enErreur[i] ? " (lecture interrompue)" : ""));
             }
             catch (Exception ex)
             {
                 b.Erreur = true;
-                b.Details.Add("énumération impossible : " + ex.Message);
+                b.Details.Add("crête-mètre illisible : " + ex.Message);
+            }
+            finally
+            {
+                foreach (IAudioMeterInformation c in compteurs) Marshal.ReleaseComObject(c);
             }
             return b;
         }

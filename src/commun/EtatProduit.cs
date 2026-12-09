@@ -109,12 +109,13 @@ namespace OpticalVolume
         }
 
         // Plafond d'une sortie en dixièmes de dB (§ 11.1) : REG_DWORD exigé, borné à 0–400,
-        // toute erreur = 0 (même règle que le module).
+        // toute erreur = 0 (même règle que le module). Clé ouverte avec KEY_QUERY_VALUE seul, le
+        // strict nécessaire (l'appli n'est pas élevée).
         public static int LirePlafondDixiemes(OvChemins chemins, string guid)
         {
             try
             {
-                using (RegistryKey k = chemins.OpenRead(OvChemins.SettingsPath(guid)))
+                using (RegistryKey k = chemins.OpenReadValues(OvChemins.SettingsPath(guid)))
                 {
                     if (k == null) return 0;
                     if (!OvChemins.HasValue(k, RegistryNames.CeilingValue)) return 0;

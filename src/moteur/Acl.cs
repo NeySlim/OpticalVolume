@@ -1,7 +1,7 @@
-// ACL des dossiers ProgramData (DESIGN-V2 § 3.6) et de Settings\{guid} (§ 11.1).
-// En simulation, aucune ACL n'est posée (le processus n'est pas élevé et perdrait l'accès à
-// ses propres dossiers) : le descripteur calculé est écrit en SDDL dans <simulation>\ACL\,
-// où le test le vérifie.
+// ACL des dossiers ProgramData (DESIGN-V2 § 3.6) et des clés Settings (§ 11.1 ; descripteurs
+// dans AclRegistre.cs). En simulation, aucune ACL n'est posée (le processus n'est pas élevé
+// et perdrait l'accès à ses propres dossiers) : le descripteur calculé est écrit en SDDL dans
+// <simulation>\ACL\, où le test le vérifie.
 using System;
 using System.IO;
 using System.Security.AccessControl;
@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 namespace OpticalVolume
 {
-    static class Acl
+    static partial class Acl
     {
         static SecurityIdentifier Sid(string sid) { return new SecurityIdentifier(sid); }
 
@@ -97,33 +97,13 @@ namespace OpticalVolume
             Directory.SetAccessControl(dir, sec);
         }
 
-        // Settings\{guid} : SYSTEM et Administrateurs Contrôle total ; Utilisateurs lecture et
-        // écriture de valeurs seulement (pas de sous-clé ni de lien) ; protégée.
-        public static RegistrySecurity SettingsKeySecurity()
+        // Simulation : descripteurs de Settings et de Settings\{guid} (AclRegistre.cs) écrits en
+        // SDDL, Settings.sddl et Settings-{guid}.sddl.
+        public static void WriteSimulatedSettingsSddl(OvContext ctx, string guid)
         {
-            RegistrySecurity sec = new RegistrySecurity();
-            sec.SetAccessRuleProtection(true, false);
-            sec.SetOwner(Sid(RegistryNames.SidAdministrators));
-            sec.AddAccessRule(new RegistryAccessRule(Sid(RegistryNames.SidSystem), RegistryRights.FullControl,
-                InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
-            sec.AddAccessRule(new RegistryAccessRule(Sid(RegistryNames.SidAdministrators), RegistryRights.FullControl,
-                InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
-            sec.AddAccessRule(new RegistryAccessRule(Sid(RegistryNames.SidUsers),
-                RegistryRights.QueryValues | RegistryRights.SetValue | RegistryRights.Notify | RegistryRights.ReadPermissions,
-                InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
-            return sec;
-        }
-
-        public static void SecureSettingsKey(OvContext ctx, RegistryKey key, string guid)
-        {
-            RegistrySecurity sec = SettingsKeySecurity();
-            if (ctx.Simulated)
-            {
-                WriteSimulatedSddl(ctx, "Settings-" + guid.ToLowerInvariant(),
-                    sec.GetSecurityDescriptorSddlForm(AccessControlSections.Access | AccessControlSections.Owner));
-                return;
-            }
-            key.SetAccessControl(sec);
+            AccessControlSections sections = AccessControlSections.Access | AccessControlSections.Owner;
+            WriteSimulatedSddl(ctx, "Settings", SettingsParentKeySecurity().GetSecurityDescriptorSddlForm(sections));
+            WriteSimulatedSddl(ctx, "Settings-" + guid.ToLowerInvariant(), SettingsKeySecurity().GetSecurityDescriptorSddlForm(sections));
         }
 
         public static void DeleteSimulatedSettingsSddl(OvContext ctx, string guid)

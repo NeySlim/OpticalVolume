@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Security.AccessControl;
+using Microsoft.Win32;
 using OpticalVolume.Modele;
 
 namespace OpticalVolume.Tests;
@@ -9,7 +11,8 @@ namespace OpticalVolume.Tests;
 // Tests de la logique pure (DESIGN-V2 § 8.1) : une entrée par ligne du tableau 4.5,
 // ComputeTargetGain porté en C# comparé aux valeurs de l'oracle du banc C++, StatusFile avec les
 // clés nouvelles et inconnues, Pending antérieur au démarrage de Windows ignoré, regroupement par
-// adaptateur. Code de sortie : nombre d'échecs.
+// adaptateur ; plafond lu et écrit par le code de l'appli sous l'ACL que pose le moteur (clé de
+// l'arbre simulé HKCU). Code de sortie : nombre d'échecs.
 internal static class Program
 {
     private static int verifications;
@@ -41,6 +44,8 @@ internal static class Program
         TestsLangue();
         Section("Ressources : en-US et fr-FR (mêmes clés, mêmes paramètres de format)");
         TestsRessources();
+        Section("Plafond : lecture et écriture par l'appli sous l'ACL réelle de Settings (§ 11.1)");
+        TestsAclPlafond();
 
         Console.WriteLine();
         Console.WriteLine(echecs == 0
@@ -641,5 +646,126 @@ internal static class Program
             dossier = dossier.Parent;
         }
         return null;
+    }
+
+    // ------------------------------------------------------------------ ACL du plafond
+
+    /// <summary>
+    /// § 11.1 : les ACL que pose le moteur (Acl.SettingsParentKeySecurity et SettingsKeySecurity,
+    /// compilées depuis src\moteur\AclRegistre.cs) sont réellement posées sur Settings et
+    /// Settings\{guid} de l'arbre simulé, puis l'appli y lit et y écrit le plafond avec son propre
+    /// code. Seule la DACL est posée : sans élévation, Administrateurs ne peut pas devenir
+    /// propriétaire ; l'utilisateur reste propriétaire, ce qui permet de tout remettre à la fin.
+    /// </summary>
+    private static void TestsAclPlafond()
+    {
+        const string guid = "{0000aceb-0000-0000-0000-000000000011}";
+        var chemins = new OvChemins(System.IO.Path.GetTempPath());
+        string parent = OvChemins.SimPath(RegistryNames.SettingsKey);
+        string cle = OvChemins.SimPath(OvChemins.SettingsPath(guid));
+        using RegistryKey hkcu = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
+        // Restes d'un essai interrompu : droits hérités remis, clé supprimée.
+        RemettreHeritage(hkcu, parent);
+        Retirer(hkcu, cle);
+        // Plus haute clé du chemin absente avant le test : supprimée à la fin, rien ne reste.
+        string creee = cle;
+        string[] parties = cle.Split('\\');
+        for (int i = 1; i <= parties.Length; i++)
+        {
+            string c = string.Join("\\", parties, 0, i);
+            using RegistryKey? k = hkcu.OpenSubKey(c);
+            if (k == null)
+            {
+                creee = c;
+                break;
+            }
+        }
+        try
+        {
+            using (RegistryKey k = hkcu.CreateSubKey(cle))
+            {
+                k.SetValue(RegistryNames.CeilingValue, 60, RegistryValueKind.DWord);
+            }
+            PoserDacl(hkcu, parent, Acl.SettingsParentKeySecurity());
+            PoserDacl(hkcu, cle, Acl.SettingsKeySecurity());
+
+            Egal(60, EtatProduit.LirePlafondDixiemes(chemins, guid), "appli : plafond lu (6,0 dB)");
+            Egal(0, EcriturePlafond.Ecrire(chemins, guid, 0), "appli : plafond retiré (écriture de 0, ERROR_SUCCESS)");
+            Egal(0, EtatProduit.LirePlafondDixiemes(chemins, guid), "appli : relu « Aucune limite »");
+            Egal(0, EcriturePlafond.Ecrire(chemins, guid, 125), "appli : plafond 12,5 dB écrit");
+            Egal(125, EtatProduit.LirePlafondDixiemes(chemins, guid), "appli : relu 12,5 dB");
+            using (RegistryKey? p = chemins.OpenRead(RegistryNames.SettingsKey))
+            {
+                Verifier(p != null && p.GetSubKeyNames().Contains(guid, StringComparer.OrdinalIgnoreCase),
+                    "Settings lisible par les Utilisateurs (sous-clés énumérées)");
+            }
+            Verifier(Refuse(hkcu, cle, RegistryRights.CreateSubKey), "Settings\\{guid} : création de sous-clé refusée");
+            Verifier(Refuse(hkcu, cle, RegistryRights.CreateLink), "Settings\\{guid} : création de lien refusée");
+            Verifier(Refuse(hkcu, cle, RegistryRights.Delete), "Settings\\{guid} : suppression refusée");
+            Verifier(Refuse(hkcu, parent, RegistryRights.SetValue), "Settings : écriture refusée");
+
+            // ACL de la 2.0.0 (avant que /register ne la remette) : l'appli lit quand même, car
+            // elle n'ouvre plus qu'avec KEY_QUERY_VALUE.
+            var ancienne = new RegistrySecurity();
+            ancienne.SetAccessRuleProtection(true, false);
+            ancienne.AddAccessRule(new RegistryAccessRule(new System.Security.Principal.SecurityIdentifier(RegistryNames.SidUsers),
+                RegistryRights.QueryValues | RegistryRights.SetValue | RegistryRights.Notify | RegistryRights.ReadPermissions,
+                InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
+            PoserDacl(hkcu, cle, ancienne);
+            Egal(125, EtatProduit.LirePlafondDixiemes(chemins, guid), "ACL de la 2.0.0 : plafond lu quand même");
+            Egal(0, EcriturePlafond.Ecrire(chemins, guid, 60), "ACL de la 2.0.0 : plafond écrit");
+        }
+        catch (Exception ex)
+        {
+            Verifier(false, "ACL posées sur l'arbre simulé", ex.GetType().Name + " : " + ex.Message);
+        }
+        finally
+        {
+            RemettreHeritage(hkcu, parent);
+            Retirer(hkcu, cle);
+            hkcu.DeleteSubKeyTree(creee, false);
+        }
+    }
+
+    /// <summary>Pose la DACL de <paramref name="sec"/> (protection comprise), sans le propriétaire.</summary>
+    private static void PoserDacl(RegistryKey hkcu, string chemin, RegistrySecurity sec)
+    {
+        var dacl = new RegistrySecurity();
+        dacl.SetSecurityDescriptorSddlForm(sec.GetSecurityDescriptorSddlForm(AccessControlSections.Access), AccessControlSections.Access);
+        using RegistryKey k = hkcu.OpenSubKey(chemin, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions)
+            ?? throw new InvalidOperationException("clé absente : " + chemin);
+        k.SetAccessControl(dacl);
+    }
+
+    /// <summary>DACL vide et non protégée : la clé reprend les droits hérités (le propriétaire garde WRITE_DAC).</summary>
+    private static void RemettreHeritage(RegistryKey hkcu, string chemin)
+    {
+        var herite = new RegistrySecurity();
+        herite.SetAccessRuleProtection(false, false);
+        using RegistryKey? k = hkcu.OpenSubKey(chemin, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions);
+        k?.SetAccessControl(herite);
+    }
+
+    private static void Retirer(RegistryKey hkcu, string chemin)
+    {
+        RemettreHeritage(hkcu, chemin);
+        hkcu.DeleteSubKeyTree(chemin, false);
+    }
+
+    private static bool Refuse(RegistryKey hkcu, string chemin, RegistryRights droits)
+    {
+        try
+        {
+            using RegistryKey? k = hkcu.OpenSubKey(chemin, RegistryKeyPermissionCheck.ReadWriteSubTree, droits);
+            return false;
+        }
+        catch (System.Security.SecurityException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 }

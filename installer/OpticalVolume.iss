@@ -76,12 +76,14 @@ en.OvRedemarrerSon=Restart audio now to load the new version (sound stops for a 
 en.OvEchecRegister=Registering the audio module failed (code %1).%n%nOpticalVolume is installed but can't work until the problem is fixed. Details: %2
 en.OvDesinstPartielle=Some audio outputs couldn't be restored.%n%nThe audio module is kept in %1 so they keep working. To restore them later, run:%n%2
 en.OvDesinstEchec=Restoring the audio outputs failed (code %1).%n%nIf audio stops working, run:%n%2%n%nDetails: %3
+en.OvDesinstRedemarrer=The audio outputs have been restored, but audio couldn't be restarted.%n%nRestart Windows to finish uninstalling OpticalVolume.
 en.OvCommentaire=Windows volume for optical output
 fr.OvOuvrir=Ouvrir OpticalVolume
 fr.OvRedemarrerSon=Redémarrer le son maintenant pour charger la nouvelle version (coupure de quelques secondes)
 fr.OvEchecRegister=L'enregistrement du module audio a échoué (code %1).%n%nOpticalVolume est installé mais ne pourra pas agir tant que le problème persiste. Détails : %2
 fr.OvDesinstPartielle=Certaines sorties audio n'ont pas pu être rétablies.%n%nLe module audio est conservé dans %1 pour qu'elles continuent de fonctionner. Pour les rétablir plus tard, lancez :%n%2
 fr.OvDesinstEchec=Le rétablissement des sorties audio a échoué (code %1).%n%nSi le son ne fonctionne plus, lancez :%n%2%n%nDétails : %3
+fr.OvDesinstRedemarrer=Les sorties audio ont été rétablies, mais le son n'a pas pu être redémarré.%n%nRedémarrez Windows pour terminer la désinstallation d'OpticalVolume.
 fr.OvCommentaire=Volume Windows sur sortie optique
 
 [Files]
@@ -213,7 +215,13 @@ begin
 
     if Code = 0 then
       NettoyerDonnees(DossiersGardes)
-    else if Code = 10 then begin
+    else if Code = 8 then begin
+      { Sorties rétablies et clés supprimées, mais son non redémarré : la DLL reste chargée
+        jusqu'au redémarrage de Windows (uninsrestartdelete la supprime alors). }
+      NettoyerDonnees(DossiersGardes);
+      if not UninstallSilent then
+        MsgBox(CustomMessage('OvDesinstRedemarrer'), mbInformation, MB_OK);
+    end else if Code = 10 then begin
       { Désinstallation partielle : le module conservé (Conserve) et la clé produit restent. }
       NettoyerDonnees(DossiersGardes + 'conserve;');
       if not UninstallSilent then

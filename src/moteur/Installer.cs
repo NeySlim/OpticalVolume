@@ -70,28 +70,36 @@ namespace OpticalVolume
                 if (k != null) k.DeleteValue(name, false);
         }
 
-        // Crée ou ouvre Settings\{guid} et pose son ACL (§ 11.1). Les valeurs existantes restent.
+        // Crée ou ouvre Settings puis Settings\{guid} et pose leur ACL (§ 11.1). Les valeurs
+        // existantes restent. Settings est traitée d'abord : créée en même temps que sa
+        // sous-clé, elle recevrait l'ACL de celle-ci.
         public void SecureSettingsKey(string guid)
         {
             string path = SettingsPath(guid);
             if (Simulated)
             {
-                using (RegistryKey k = CreateKey(path)) Acl.SecureSettingsKey(this, k, guid);
+                using (CreateKey(path)) { }
+                Acl.WriteSimulatedSettingsSddl(this, guid);
                 return;
             }
-            RegistrySecurity sec = Acl.SettingsKeySecurity();
             using (RegistryKey hklm = RealHklm())
             {
-                RegistryKey k = hklm.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree,
-                    RegistryRights.ReadKey | RegistryRights.SetValue | RegistryRights.ChangePermissions | RegistryRights.TakeOwnership);
-                if (k == null)
-                {
-                    // Clé neuve : créée directement avec son ACL.
-                    using (hklm.CreateSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, sec)) { }
-                    return;
-                }
-                using (k) k.SetAccessControl(sec);
+                SecureKey(hklm, RegistryNames.SettingsKey, Acl.SettingsParentKeySecurity());
+                SecureKey(hklm, path, Acl.SettingsKeySecurity());
             }
+        }
+
+        static void SecureKey(RegistryKey hklm, string path, RegistrySecurity sec)
+        {
+            RegistryKey k = hklm.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree,
+                RegistryRights.ReadKey | RegistryRights.SetValue | RegistryRights.ChangePermissions | RegistryRights.TakeOwnership);
+            if (k == null)
+            {
+                // Clé neuve : créée directement avec son ACL.
+                using (hklm.CreateSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, sec)) { }
+                return;
+            }
+            using (k) k.SetAccessControl(sec);
         }
 
         // Chemin pour reg.exe export.
@@ -224,6 +232,22 @@ namespace OpticalVolume
                 k.DeleteValue(RegistryNames.ConserveValue, false);
             }
             Journal.Write("module enregistré : " + dll + (previous == null ? "" : " (avant : " + previous + ")"));
+
+            // 3b. ACL des clés Settings existantes remise (§ 11.1) : celle posée par la 2.0.0
+            //     empêchait l'appli de relire le plafond.
+            try
+            {
+                List<string> reglees = new List<string>();
+                using (RegistryKey s = ctx.OpenRead(RegistryNames.SettingsKey))
+                    if (s != null) reglees.AddRange(s.GetSubKeyNames());
+                foreach (string g in reglees)
+                    if (FxEmplacements.IsValidGuid(g)) ctx.SecureSettingsKey(g);
+                if (reglees.Count > 0) Journal.Write("ACL remise sur " + reglees.Count + " clé(s) Settings");
+            }
+            catch (Exception ex)
+            {
+                r.Warn("ACL des clés Settings : " + ex.Message);
+            }
 
             // 4. Copie durable du script de secours.
             CopyRescue(ctx, r);

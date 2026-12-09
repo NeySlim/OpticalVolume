@@ -93,7 +93,7 @@ $BackupPath = "$EndpointKeyPath\Backup"
 $InnoUninstallPath = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{683A153D-C844-4D66-BA82-0B39E1922CEE}_is1'
 $SimRoot = 'Software\OpticalVolumeSimulation'
 $SimMutexName = 'Local\OpticalVolume.Moteur.Simulation'
-$SessionsEnv = 'OPTICALVOLUME_SIM_SESSIONS'
+$SonEnv = 'OPTICALVOLUME_SIM_SON'
 $SidUsers = 'S-1-5-32-545'
 
 $script:Failures = 0
@@ -419,6 +419,21 @@ function Get-Sddl([string]$Name) {
     return ([IO.File]::ReadAllText($f)).Trim()
 }
 
+# ACL simulée d'une clé Settings (§ 11.1) : propriétaire Administrateurs, protégée, SYSTEM et
+# Administrateurs Contrôle total, Utilisateurs exactement $UsersRights.
+$RegRights = [System.Security.AccessControl.RegistryRights]
+function Test-SettingsSddl([string]$Name, $UsersRights) {
+    $s = Get-Sddl $Name
+    if ($null -eq $s -or -not ($s.StartsWith('O:BAD:P') -and $s.Contains('KA;;;SY)') -and $s.Contains('KA;;;BA)'))) { return $false }
+    $sd = New-Object System.Security.AccessControl.RegistrySecurity
+    $sd.SetSecurityDescriptorSddlForm($s)
+    $rights = 0
+    foreach ($u in @($sd.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $SidUsers })) {
+        $rights = $rights -bor [int]$u.RegistryRights
+    }
+    return [int]$rights -eq [int]$UsersRights
+}
+
 # Valide le XML de tâche par l'API du planificateur (ITaskDefinition.XmlText), sans rien
 # enregistrer. Renvoie la définition, ou le message d'erreur.
 function Test-TaskXml([string]$File) {
@@ -497,7 +512,7 @@ if ($foreign) { Write-Host "  Effet EFX d'origine : $foreign (emplacement occup�
 else { Write-Warn "emplacement EFX d'origine libre : le code 2 de l'étape 2 n'est pas attendu, scénario adapté." }
 
 $realBefore = Get-RealState
-if ($null -ne (Get-Item "Env:$SessionsEnv" -ErrorAction SilentlyContinue)) { Remove-Item "Env:$SessionsEnv" }
+if ($null -ne (Get-Item "Env:$SonEnv" -ErrorAction SilentlyContinue)) { Remove-Item "Env:$SonEnv" }
 
 $InstallDir = Join-Path $WorkDir 'ProgramFiles\OpticalVolume'
 $ProgramDataDir = Join-Path $WorkDir 'ProgramData\OpticalVolume'
@@ -601,7 +616,7 @@ try {
             Assert-True ($null -ne $evt -and $evt.Subscription -match 'Microsoft-Windows-Audio/Operational' -and $evt.Subscription -match 'EventID=65' -and
                          $evt.Subscription -match "Data\[@Name='flow'\]='0'" -and $evt.Subscription -match "Data\[@Name='NewState'\]='1'") 'événement 65 du canal Audio/Operational, sortie de rendu devenue active'
             Assert-True ($def.Principal.UserId -match 'S-1-5-18|SYSTEM|Syst' -and $def.Principal.RunLevel -eq 1) 'compte SYSTEM, niveau le plus élevé' "obtenu $($def.Principal.UserId) / $($def.Principal.RunLevel)"
-            Assert-True ($def.Settings.MultipleInstances -eq 2 -and $def.Settings.ExecutionTimeLimit -eq 'PT2M') 'IgnoreNew, limite 2 minutes'
+            Assert-True ($def.Settings.MultipleInstances -eq 2 -and $def.Settings.ExecutionTimeLimit -eq 'PT5M') 'IgnoreNew, limite 5 minutes'
             $act = $def.Actions.Item(1)
             Assert-True ($act.Path -ieq (Join-Path $InstallDir 'OpticalVolumeMoteur.exe') -and $act.Arguments -eq '/follow') 'action : <InstallDir>\OpticalVolumeMoteur.exe /follow' "obtenu $($act.Path) $($act.Arguments)"
         }
@@ -680,19 +695,8 @@ try {
     # Pending, Settings (§ 3.3.1, § 11.1)
     Assert-True (Test-PendingValue (Get-SimValue $PendingPath $EndpointGuid) 'install') "Pending\$EndpointGuid = install;<date UTC>" "obtenu « $(Get-SimValue $PendingPath $EndpointGuid) »"
     Assert-True (Test-SimKey "$OvPath\Settings\$EndpointGuid") "clé Settings\$EndpointGuid créée"
-    $s = Get-Sddl "Settings-$EndpointGuid"
-    $ok = ($null -ne $s) -and $s.StartsWith('O:BAD:P') -and $s.Contains('KA;;;SY)') -and $s.Contains('KA;;;BA)') -and $s.Contains('(A;;CCDCRPRC;;;BU)')
-    Assert-True $ok 'ACL Settings : protégée, Utilisateurs QueryValues|SetValue|Notify|ReadPermissions seulement' "obtenu « $s »"
-    if ($null -ne $s) {
-        $sd = New-Object System.Security.AccessControl.RegistrySecurity
-        $sd.SetSecurityDescriptorSddlForm($s)
-        $users = @($sd.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $SidUsers })
-        $rights = [System.Security.AccessControl.RegistryRights]0
-        foreach ($u in $users) { $rights = $rights -bor $u.RegistryRights }
-        $forbidden = [System.Security.AccessControl.RegistryRights]::CreateSubKey -bor [System.Security.AccessControl.RegistryRights]::CreateLink -bor
-                     [System.Security.AccessControl.RegistryRights]::Delete -bor [System.Security.AccessControl.RegistryRights]::ChangePermissions
-        Assert-True ((($rights -band $forbidden) -eq 0) -and (($rights -band [System.Security.AccessControl.RegistryRights]::SetValue) -ne 0)) 'Utilisateurs : écriture de valeurs, ni sous-clé, ni lien, ni suppression'
-    }
+    Assert-True (Test-SettingsSddl "Settings-$EndpointGuid" ($RegRights::ReadKey -bor $RegRights::SetValue)) "ACL Settings\$EndpointGuid : protégée, Utilisateurs ReadKey|SetValue seulement (ni sous-clé, ni lien, ni suppression)" "obtenu « $(Get-Sddl "Settings-$EndpointGuid") »"
+    Assert-True (Test-SettingsSddl 'Settings' $RegRights::ReadKey) 'ACL Settings : protégée, Utilisateurs ReadKey seulement' "obtenu « $(Get-Sddl 'Settings') »"
 
     $backupBefore = $null
     $bk = Open-SimKey $BackupPath
@@ -930,7 +934,7 @@ try {
     Assert-True ((Get-SimValue "$OvPath\Settings\$sister" 'CeilingTenthsDb') -eq 60) 'plafond recopié de la sortie d''origine (60 dixièmes de dB)'
     Assert-True ((Get-SimValue "$OvPath\Endpoints\$sister" 'AdapterKey') -eq 'VID_FFFF&PID_0001' -and
                  (Get-SimValue "$OvPath\Endpoints\$sister" 'DeviceName') -eq 'Haut-parleurs test') 'Endpoints\{sœur} : AdapterKey et DeviceName enregistrés'
-    Assert-True (Test-PendingValue (Get-SimValue $PendingPath $sister) 'install') 'sessions supposées actives : son non redémarré, Pending\{sœur} = install'
+    Assert-True (Test-PendingValue (Get-SimValue $PendingPath $sister) 'install') 'crête inconnue (doute) : son non redémarré, Pending\{sœur} = install'
     Assert-True ($res.Json.audioRestarted -eq $false -and $res.Json.restartAudioRecommended -eq $true) 'JSON : audioRestarted false, restartAudioRecommended true'
     $d = Compare-ValueMaps $occBefore (Get-SimFxMap $occupied)
     Assert-True ($d.Count -eq 0 -and -not (Test-SimKey "$OvPath\Endpoints\$occupied")) 'emplacement occupé par un autre effet : rien' ($d -join ' ; ')
@@ -951,15 +955,30 @@ try {
     Assert-True ($res.Code -eq 0 -and $d.Count -eq 0) 'deuxième passage : code 0, aucune modification' ($d -join ' ; ')
     Assert-True (@($res.Json.endpoints).Count -eq 0) 'JSON : aucune sortie traitée'
 
-    Write-Host '  Réglage effacé (mise à jour du pilote), aucune session active'
-    Remove-SimValue "$RenderPath\$sister\FxProperties" $EfxName
-    Remove-SimValue "$RenderPath\$sister\FxProperties" $EfxModesName
-    $env:OPTICALVOLUME_SIM_SESSIONS = '0'
-    try { $res = Invoke-OvR @('/follow') } finally { Remove-Item "Env:$SessionsEnv" }
-    Assert-True ($res.Code -eq 0) '/follow : code 0' "obtenu $($res.Code)"
-    Assert-True (Test-ClsidEqual (Get-SimValue "$RenderPath\$sister\FxProperties" $EfxName) $OurClsid) 'réglage effacé : remis'
-    Assert-True ($res.Json.audioRestarted -eq $true -and -not (Test-SimKey $PendingPath)) 'aucune session active : son redémarré, Pending vidé'
-    Assert-True ((Get-SimValue "$OvPath\Settings\$sister" 'CeilingTenthsDb') -eq 60) 'plafond de la sortie conservé'
+    # Seuil du son en cours : 0,0001 (−80 dB). Trois crêtes simulées : au-dessus du seuil, sous
+    # le seuil (signal de maintien de type Sound Keeper, 0,000006) et nulle.
+    foreach ($cas in @(
+            @{ Crete = '0.01';     Redemarre = $false; Libelle = 'crête au-dessus du seuil (0.01)' },
+            @{ Crete = '0.000006'; Redemarre = $true;  Libelle = 'crête sous le seuil (0.000006, signal de maintien)' },
+            @{ Crete = '0';        Redemarre = $true;  Libelle = 'crête nulle' })) {
+        Write-Host "  Réglage effacé (mise à jour du pilote), $($cas.Libelle)"
+        Remove-SimValue "$RenderPath\$sister\FxProperties" $EfxName
+        Remove-SimValue "$RenderPath\$sister\FxProperties" $EfxModesName
+        Set-Item "Env:$SonEnv" $cas.Crete
+        try { $res = Invoke-OvR @('/follow') } finally { Remove-Item "Env:$SonEnv" }
+        Assert-True ($res.Code -eq 0) '/follow : code 0' "obtenu $($res.Code)"
+        Assert-True (Test-ClsidEqual (Get-SimValue "$RenderPath\$sister\FxProperties" $EfxName) $OurClsid) 'réglage effacé : remis'
+        if ($cas.Redemarre) {
+            Assert-True ($res.Json.audioRestarted -eq $true -and -not (Test-SimKey $PendingPath)) "$($cas.Libelle) : son redémarré, Pending vidé"
+        } else {
+            Assert-True ($res.Json.audioRestarted -eq $false -and $res.Json.restartAudioRecommended -eq $true -and
+                         (Test-PendingValue (Get-SimValue $PendingPath $sister) 'install')) "$($cas.Libelle) : son non redémarré, Pending\{sœur} = install"
+        }
+        Assert-True ((Get-SimValue "$OvPath\Settings\$sister" 'CeilingTenthsDb') -eq 60) 'plafond de la sortie conservé'
+    }
+    $j = Get-JournalText
+    Assert-True ($j -match '\[follow\].*son non redémarré : son en cours \(simulation, crête maximale 0\.010000, seuil 0\.000100' -and
+                 $j -match '\[follow\].*redémarrage du son : aucun son en cours \(simulation, crête maximale 0\.000006, seuil 0\.000100') 'journal [follow] : crête maximale, seuil et décision'
 
     Write-Host '  /set-follow'
     $code = Invoke-Ov @('/set-follow', '0')
@@ -975,6 +994,14 @@ try {
     Assert-True ($code -eq 9) '/set-follow 2 : code 9' "obtenu $code"
     $code = Invoke-Ov @('/follow')
     Assert-True ($code -eq 0 -and (Test-ClsidEqual (Get-SimValue "$RenderPath\$sister\FxProperties" $EfxName) $OurClsid)) 'suivi réactivé : réglage remis'
+
+    Write-Host '  /register par-dessus une installation : ACL des clés Settings existantes remise (§ 11.1)'
+    Remove-Item -Force (Join-Path $WorkDir 'ACL\Settings*.sddl')
+    $code = Invoke-Ov @('/register', $script:ModuleDll)
+    $settingsRights = $RegRights::ReadKey -bor $RegRights::SetValue
+    Assert-True ($code -eq 0 -and (Test-SettingsSddl 'Settings' $RegRights::ReadKey) -and (Test-SettingsSddl "Settings-$origin" $settingsRights) -and
+                 (Test-SettingsSddl "Settings-$sister" $settingsRights)) '/register : ACL remise sur Settings et sur chaque Settings\{guid}' "code $code"
+    Assert-True ((Get-SimValue "$OvPath\Settings\$sister" 'CeilingTenthsDb') -eq 60) '/register : plafond conservé'
 
     # ---------------------------------------------------------------------------------
     Write-Section '15. /uninstall avec une sortie inaccessible (code 10, Conserve)'
@@ -1026,7 +1053,7 @@ try {
     # ---------------------------------------------------------------------------------
     Write-Section '16. Nettoyage et état réel'
     if ($null -ne $heldMutex) { try { $heldMutex.Dispose() } catch { } }
-    if ($null -ne (Get-Item "Env:$SessionsEnv" -ErrorAction SilentlyContinue)) { Remove-Item "Env:$SessionsEnv" }
+    if ($null -ne (Get-Item "Env:$SonEnv" -ErrorAction SilentlyContinue)) { Remove-Item "Env:$SonEnv" }
     if ($null -ne $deniedKey) {
         # Accès rendu pour pouvoir supprimer l'arbre simulé.
         try {

@@ -3276,6 +3276,46 @@ void T38(TestContext& t)
     }
 }
 
+// § 11.1 : le plafond est lu par LockForProcess, avant le fil de travail. Une notification
+// reçue juste avant ou juste après le verrouillage ne publie jamais une cible sans plafond :
+// plus d'une rampe est traitée aussitôt, sans laisser au fil le temps de lire la clé, et
+// aucun échantillon ne dépasse le gain plafonné.
+void T39(TestContext& t)
+{
+    const float capped = Capped(DbGain(-10.0f), 60);
+    const float limit = capped * (1.0f + 1e-5f) + 1e-7f;
+    const char* const labels[] = { "notification avant le verrouillage", "notification juste après le verrouillage" };
+    for (unsigned variant = 0; variant < 2; ++variant) {
+        const unsigned n = 0x3901 + variant;
+        const std::wstring sub = SettingsSub(n);
+        RegRemoveKey(sub);
+        if (!RegPutDword(t, sub, ov::kCeilingValue, 60)) return;
+        Endpoint e = MakeEndpoint(EndpointId(n), false);
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+        Processor p(a, 2, 48000, 480);
+        auto v = VolumeNotification::MakeV2(e.device.Get(), false, 0.5f, -10.0f, 0.0f);
+        if (variant == 0) Notify(t, a, v);
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        if (variant == 1) Notify(t, a, v);
+        float peak = 0.0f;
+        const UINT32 chunks = p.rampFrames / 480 + 2;
+        for (UINT32 i = 0; i < chunks; ++i) {
+            if (!p.RunConst(t, 480)) return;
+            for (size_t s = 0; s < static_cast<size_t>(480) * p.ch; ++s)
+                if (p.out[s] > peak) peak = p.out[s];
+        }
+        if (peak > limit)
+            t.Fail("%s : %.6f dépasse le gain plafonné %.6f (plafond 6 dB non appliqué)", labels[variant], peak, capped);
+        else if (!p.AllConst(480, capped))
+            t.Fail("%s : gain plafonné %.6f non atteint (%.6f)", labels[variant], capped, p.out[0]);
+        else
+            t.Info("%s : crête %.6f, gain plafonné %.6f", labels[variant], peak, capped);
+        RegRemoveKey(sub);
+    }
+}
+
 const TestEntry kTests[] = {
     { "T01", "Chargement, fabrique, création, QueryInterface", T01 },
     { "T02", "GetRegistrationProperties", T02 },
@@ -3315,6 +3355,7 @@ const TestEntry kTests[] = {
     { "T36", "TraceLevel lu dans la clé produit", T36 },
     { "T37", "modulePath et moduleVersion dans le fichier d'état", T37 },
     { "T38", "Plafond de volume par sortie", T38 },
+    { "T39", "Plafond lu au verrouillage, notification immédiate", T39 },
 };
 
 } // namespace

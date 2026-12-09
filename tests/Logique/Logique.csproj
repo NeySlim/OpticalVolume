@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Tests de la logique pure de l'appli (DESIGN-V2 § 8.1), sans paquet ni WinUI :
-       CalculEtat, ComputeTargetGain porté en C#, StatusFile, Pending, regroupement par adaptateur.
+       CalculEtat, ComputeTargetGain porté en C#, StatusFile, Pending, regroupement par adaptateur,
+       lecture et écriture du plafond sous l'ACL de Settings (clé de l'arbre simulé HKCU).
        Lancement depuis la racine du dépôt : « dotnet run project tests\Logique » avec deux tirets
        devant project. Code de sortie = nombre d'échecs. -->
   <PropertyGroup>
@@ -14,6 +15,8 @@
     <AssemblyName>OpticalVolume.Logique</AssemblyName>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Natif.cs (LibraryImport) : code généré non sûr. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +24,10 @@
     <Compile Include="..\..\src\app\Modele\CalculEtat.cs" Link="Appli\CalculEtat.cs" />
     <Compile Include="..\..\src\app\Modele\SourceEtat.cs" Link="Appli\SourceEtat.cs" />
     <Compile Include="..\..\src\app\Modele\Langue.cs" Link="Appli\Langue.cs" />
+    <!-- Plafond sous l'ACL réelle (§ 11.1) : écriture de l'appli et descripteurs du moteur. -->
+    <Compile Include="..\..\src\app\Modele\EcriturePlafond.cs" Link="Appli\EcriturePlafond.cs" />
+    <Compile Include="..\..\src\app\Services\Natif.cs" Link="Appli\Natif.cs" />
+    <Compile Include="..\..\src\moteur\AclRegistre.cs" Link="Moteur\AclRegistre.cs" />
   </ItemGroup>
   <!-- Les fichiers src\app\Strings\*\Resources.resw sont lus en place (dossier du dépôt retrouvé
        en remontant depuis l'exe) : mêmes clés et mêmes paramètres de format dans chaque langue. -->
