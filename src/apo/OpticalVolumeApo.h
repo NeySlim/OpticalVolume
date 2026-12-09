@@ -22,9 +22,12 @@ class OpticalVolumeApo final
 {
 public:
     // Création par la fabrique ; sans exception. *ppv reçoit l'interface demandée.
-    static HRESULT Create(REFIID riid, void** ppv);
+    // outer non nul : création en agrégation (riid doit être IID_IUnknown, sinon
+    // CLASS_E_NOAGGREGATION) ; *ppv reçoit alors l'IUnknown interne non délégant.
+    static HRESULT Create(IUnknown* outer, REFIID riid, void** ppv);
 
-    // IUnknown
+    // IUnknown délégant : toutes les interfaces héritées renvoient vers m_outer
+    // (l'objet externe si agrégé, sinon notre IUnknown non délégant).
     STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override;
     STDMETHODIMP_(ULONG) AddRef() override;
     STDMETHODIMP_(ULONG) Release() override;
@@ -71,7 +74,22 @@ private:
     static constexpr size_t kIdChars = 128;
     static constexpr size_t kGuidChars = 40;
 
-    OpticalVolumeApo();
+    // IUnknown interne « non délégant » : porte le vrai compteur et la vraie table
+    // d'interfaces. C'est l'identité de l'objet hors agrégation ; en agrégation, seul
+    // l'externe le détient et pilote ainsi la durée de vie.
+    class NonDelegatingUnknown final : public IUnknown
+    {
+    public:
+        explicit NonDelegatingUnknown(OpticalVolumeApo* owner) : m_owner(owner) {}
+        STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override;
+        STDMETHODIMP_(ULONG) AddRef() override;
+        STDMETHODIMP_(ULONG) Release() override;
+
+    private:
+        OpticalVolumeApo* m_owner;
+    };
+
+    explicit OpticalVolumeApo(IUnknown* outer);
     ~OpticalVolumeApo();
     OpticalVolumeApo(const OpticalVolumeApo&) = delete;
     OpticalVolumeApo& operator=(const OpticalVolumeApo&) = delete;
@@ -92,8 +110,11 @@ private:
                           IAudioMediaType** supported, HRESULT hr);
     void TraceConnections(const wchar_t* side, UINT32 count, APO_CONNECTION_DESCRIPTOR** connections);
 
-    std::atomic<ULONG> m_ref{ 1 };
-    uint32_t m_id = 0;                   // numéro d'instance dans le journal (#1, #2...)
+    std::atomic<ULONG> m_ref{ 1 };       // compteur du non délégant
+    NonDelegatingUnknown m_inner{ this };
+    IUnknown* m_outer = nullptr;         // non AddRef'é : externe si agrégé, sinon &m_inner
+    bool m_aggregated = false;
+    uint32_t m_id = 0;                  // numéro d'instance dans le journal (#1, #2...)
     SRWLOCK m_lock = SRWLOCK_INIT;       // méthodes non temps réel uniquement
     VolumeShared* m_shared = nullptr;    // jamais nul après Create
 

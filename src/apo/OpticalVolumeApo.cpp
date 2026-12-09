@@ -151,7 +151,8 @@ void TraceCollection(uint32_t id, IMMDeviceCollection* collection)
 // ---------------------------------------------------------------------------
 // Création, durée de vie
 
-OpticalVolumeApo::OpticalVolumeApo()
+OpticalVolumeApo::OpticalVolumeApo(IUnknown* outer)
+    : m_outer(outer ? outer : static_cast<IUnknown*>(&m_inner)), m_aggregated(outer != nullptr)
 {
     g_objectCount.fetch_add(1);
     m_id = g_instanceSeq.fetch_add(1) + 1;
@@ -161,8 +162,8 @@ OpticalVolumeApo::~OpticalVolumeApo()
 {
     if (trace::Enabled())
     {
-        trace::Line(L"#%u destructeur (initialisée %d, découverte %d, déjà verrouillée %d, verrouillée %d, fil %d)",
-                    m_id, m_initialized ? 1 : 0, m_discoveryOnly ? 1 : 0, m_everLocked ? 1 : 0,
+        trace::Line(L"#%u destructeur (%s, initialisée %d, découverte %d, déjà verrouillée %d, verrouillée %d, fil %d)",
+                    m_id, m_aggregated ? L"agrégé" : L"non agrégé", m_initialized ? 1 : 0, m_discoveryOnly ? 1 : 0, m_everLocked ? 1 : 0,
                     m_locked.load() ? 1 : 0, m_workerThread ? 1 : 0);
         if (m_shared) TraceProcessStats(L"destructeur");
     }
@@ -183,23 +184,26 @@ OpticalVolumeApo::~OpticalVolumeApo()
     g_objectCount.fetch_sub(1);
 }
 
-HRESULT OpticalVolumeApo::Create(REFIID riid, void** ppv)
+HRESULT OpticalVolumeApo::Create(IUnknown* outer, REFIID riid, void** ppv)
 {
     if (!ppv) return E_POINTER;
     *ppv = nullptr;
+    // Règle COM : en agrégation, seul l'IUnknown interne peut être rendu à l'externe.
+    if (outer && riid != __uuidof(IUnknown)) return CLASS_E_NOAGGREGATION;
 
-    OpticalVolumeApo* apo = new (std::nothrow) OpticalVolumeApo();
+    OpticalVolumeApo* apo = new (std::nothrow) OpticalVolumeApo(outer);
     if (!apo) return E_OUTOFMEMORY;
-    trace::Line(L"#%u objet créé", apo->m_id);
+    trace::Line(L"#%u objet créé (%s)", apo->m_id, outer ? L"agrégé" : L"non agrégé");
     apo->m_shared = VolumeShared::Create();
     if (!apo->m_shared)
     {
         trace::LineHr(E_OUTOFMEMORY, L"#%u VolumeShared::Create", apo->m_id);
-        apo->Release();
+        apo->m_inner.Release();
         return E_OUTOFMEMORY;
     }
-    const HRESULT hr = apo->QueryInterface(riid, ppv);
-    apo->Release();
+    // Toujours via le non délégant : ne touche jamais au compteur de l'externe.
+    const HRESULT hr = apo->m_inner.QueryInterface(riid, ppv);
+    apo->m_inner.Release();
     return hr;
 }
 
@@ -336,8 +340,10 @@ void OpticalVolumeApo::TraceConnections(const wchar_t* side, UINT32 count, APO_C
 // ---------------------------------------------------------------------------
 // IUnknown
 
-STDMETHODIMP OpticalVolumeApo::QueryInterface(REFIID riid, void** ppv)
+// IUnknown non délégant : vraie table d'interfaces et vrai compteur.
+STDMETHODIMP OpticalVolumeApo::NonDelegatingUnknown::QueryInterface(REFIID riid, void** ppv)
 {
+    OpticalVolumeApo* const self = m_owner;
     HRESULT hr = S_OK;
     if (!ppv)
     {
@@ -346,47 +352,77 @@ STDMETHODIMP OpticalVolumeApo::QueryInterface(REFIID riid, void** ppv)
     else
     {
         *ppv = nullptr;
-        if (riid == __uuidof(IUnknown) || riid == __uuidof(IAudioProcessingObject))
-            *ppv = static_cast<IAudioProcessingObject*>(this);
+        // IID_IUnknown rend le non délégant lui-même, jamais une interface de l'APO.
+        if (riid == __uuidof(IUnknown))
+            *ppv = static_cast<IUnknown*>(this);
+        else if (riid == __uuidof(IAudioProcessingObject))
+            *ppv = static_cast<IAudioProcessingObject*>(self);
         else if (riid == __uuidof(IAudioProcessingObjectRT))
-            *ppv = static_cast<IAudioProcessingObjectRT*>(this);
+            *ppv = static_cast<IAudioProcessingObjectRT*>(self);
         else if (riid == __uuidof(IAudioProcessingObjectConfiguration))
-            *ppv = static_cast<IAudioProcessingObjectConfiguration*>(this);
+            *ppv = static_cast<IAudioProcessingObjectConfiguration*>(self);
         else if (riid == __uuidof(IAudioSystemEffects))
-            *ppv = static_cast<IAudioSystemEffects*>(static_cast<IAudioSystemEffects3*>(this));
+            *ppv = static_cast<IAudioSystemEffects*>(static_cast<IAudioSystemEffects3*>(self));
         else if (riid == __uuidof(IAudioSystemEffects2))
-            *ppv = static_cast<IAudioSystemEffects2*>(static_cast<IAudioSystemEffects3*>(this));
+            *ppv = static_cast<IAudioSystemEffects2*>(static_cast<IAudioSystemEffects3*>(self));
         else if (riid == __uuidof(IAudioSystemEffects3))
-            *ppv = static_cast<IAudioSystemEffects3*>(this);
+            *ppv = static_cast<IAudioSystemEffects3*>(self);
         else if (riid == __uuidof(IAudioProcessingObjectNotifications))
             *ppv = static_cast<IAudioProcessingObjectNotifications*>(
-                static_cast<IAudioProcessingObjectNotifications2*>(this));
+                static_cast<IAudioProcessingObjectNotifications2*>(self));
         else if (riid == __uuidof(IAudioProcessingObjectNotifications2))
-            *ppv = static_cast<IAudioProcessingObjectNotifications2*>(this);
+            *ppv = static_cast<IAudioProcessingObjectNotifications2*>(self);
         else
             hr = E_NOINTERFACE;
-        if (SUCCEEDED(hr)) AddRef();
+        // AddRef sur l'interface rendue (règle COM) : pour une interface de l'APO, il
+        // délègue à m_outer, donc au compteur de l'externe en agrégation.
+        if (SUCCEEDED(hr)) static_cast<IUnknown*>(*ppv)->AddRef();
     }
 
     if (trace::Enabled())
     {
         wchar_t iid[64] = {};
         trace::DescribeIid(riid, iid, ARRAYSIZE(iid));
-        trace::LineHr(hr, L"#%u QueryInterface(%s)%s", m_id, iid, FAILED(hr) ? L" REFUSÉE" : L"");
+        trace::LineHr(hr, L"#%u QueryInterface(%s)%s", self->m_id, iid, FAILED(hr) ? L" REFUSÉE" : L"");
     }
     return hr;
 }
 
+STDMETHODIMP_(ULONG) OpticalVolumeApo::NonDelegatingUnknown::AddRef()
+{
+    return m_owner->m_ref.fetch_add(1) + 1;
+}
+
+STDMETHODIMP_(ULONG) OpticalVolumeApo::NonDelegatingUnknown::Release()
+{
+    const ULONG count = m_owner->m_ref.fetch_sub(1) - 1;
+    if (count == 0)
+    {
+        // Incrément artificiel : un AddRef/Release ré-entrant pendant la destruction
+        // ne peut pas déclencher un second delete.
+        m_owner->m_ref.store(1);
+        delete m_owner;
+    }
+    return count;
+}
+
+// IUnknown délégant, partagé par toutes les interfaces héritées de l'APO. Aucun
+// composant interne (fil de travail, temporisateur, VolumeShared) ne tient de
+// référence sur l'APO : ils ne tiennent que VolumeShared, donc aucun cycle avec
+// l'externe en agrégation.
+STDMETHODIMP OpticalVolumeApo::QueryInterface(REFIID riid, void** ppv)
+{
+    return m_outer->QueryInterface(riid, ppv);
+}
+
 STDMETHODIMP_(ULONG) OpticalVolumeApo::AddRef()
 {
-    return m_ref.fetch_add(1) + 1;
+    return m_outer->AddRef();
 }
 
 STDMETHODIMP_(ULONG) OpticalVolumeApo::Release()
 {
-    const ULONG count = m_ref.fetch_sub(1) - 1;
-    if (count == 0) delete this;
-    return count;
+    return m_outer->Release();
 }
 
 // ---------------------------------------------------------------------------

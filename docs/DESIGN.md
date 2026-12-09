@@ -1451,3 +1451,19 @@ SDK. Elle l'emporte sur la section 17.
   événements relus, 3 répétitions, plafond, mode fichier seul).
 - **13.3** : le test de simulation refuse de tourner quand OpticalVolume est réellement
   installé sur la sortie.
+
+### Agrégation COM (remplace 12.4)
+
+Constat dans `audiodg.exe` grâce au journal : Windows crée l'APO **en agrégation**
+(`CreateInstance(pUnkOuter non nul, IID_IUnknown)`). Le refus de l'agrégation prévu en
+12.4 était la cause du module inactif.
+
+- L'APO porte un `IUnknown` interne non délégant (vrai compteur, vraie table
+  d'interfaces ; interrogé pour `IID_IUnknown`, il se rend lui-même).
+- Toutes les interfaces de l'APO délèguent `QueryInterface` / `AddRef` / `Release` à
+  `m_outer` (non AddRef'é) : l'objet externe en agrégation, sinon le non délégant.
+- La fabrique ne renvoie `CLASS_E_NOAGGREGATION` que pour un externe fourni avec une
+  interface autre que `IID_IUnknown`.
+- Aucun composant interne ne tient de référence sur l'APO (seulement sur
+  `VolumeShared`), donc pas de cycle avec l'externe.
+- **13.2** : T01 adapté, T35 ajouté (faux objet externe).

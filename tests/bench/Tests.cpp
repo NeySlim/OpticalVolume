@@ -604,15 +604,17 @@ void T01(TestContext& t)
         else if (p != nullptr) t.Fail("QueryInterface(%s) : pointeur de sortie non remis à nul", i.name);
     }
 
-    // Agrégation refusée.
+    // Agrégation avec une interface autre que IUnknown : refusée (règle COM). Le cas
+    // accepté (IID_IUnknown) est couvert par T35.
     {
         Endpoint e = MakeEndpoint(EndpointId(0x0101), false);
         IUnknown* p = nullptr;
-        hr = g_dll.factory->CreateInstance(e.device.Get(), __uuidof(IUnknown), reinterpret_cast<void**>(&p));
-        ExpectHr(t, "CreateInstance avec agrégation", CLASS_E_NOAGGREGATION, hr);
+        hr = g_dll.factory->CreateInstance(e.device.Get(), __uuidof(IAudioProcessingObject),
+                                           reinterpret_cast<void**>(&p));
+        ExpectHr(t, "CreateInstance agrégé (IAudioProcessingObject)", CLASS_E_NOAGGREGATION, hr);
         if (p) {
             if (SUCCEEDED(hr)) p->Release();
-            else t.Fail("CreateInstance avec agrégation : pointeur de sortie non nul");
+            else t.Fail("CreateInstance agrégé : pointeur de sortie non nul");
         }
     }
 }
@@ -2664,6 +2666,157 @@ void T34(TestContext& t)
     if (events.size() < eventsA) t.Info("événements relus : %zu (partie A : %zu)", events.size(), eventsA);
 }
 
+// ===========================================================================
+// T35 Agrégation COM (audiodg crée l'APO agrégé, IID_IUnknown)
+// ===========================================================================
+
+// Faux objet externe : identité propre, délègue toute autre interface à l'interne.
+class FakeOuter final : public IUnknown {
+public:
+    static std::atomic<long> s_live;
+
+    FakeOuter() { s_live.fetch_add(1); }
+    ~FakeOuter()
+    {
+        if (m_inner) m_inner->Release();
+        s_live.fetch_sub(1);
+    }
+
+    void SetInner(IUnknown* inner) { m_inner = inner; } // reprend la référence rendue par CreateInstance
+    ULONG Refs() const { return m_ref.load(); }
+
+    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override
+    {
+        if (!ppv) return E_POINTER;
+        *ppv = nullptr;
+        if (riid == __uuidof(IUnknown)) {
+            *ppv = static_cast<IUnknown*>(this);
+            AddRef();
+            return S_OK;
+        }
+        return m_inner ? m_inner->QueryInterface(riid, ppv) : E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return m_ref.fetch_add(1) + 1; }
+    STDMETHODIMP_(ULONG) Release() override
+    {
+        const ULONG count = m_ref.fetch_sub(1) - 1;
+        if (count == 0) {
+            m_ref.store(1); // protection contre la ré-entrée pendant la destruction
+            delete this;
+        }
+        return count;
+    }
+
+private:
+    std::atomic<ULONG> m_ref{ 1 };
+    IUnknown* m_inner = nullptr;
+};
+
+std::atomic<long> FakeOuter::s_live{ 0 };
+
+void T35(TestContext& t)
+{
+    std::string err;
+    if (!EnsureDllLoaded(err)) {
+        t.Fail("DLL non chargée : %s", err.c_str());
+        return;
+    }
+    FakeOuter* outer = new FakeOuter();
+
+    // Agrégation avec une autre interface que IUnknown : refusée.
+    {
+        void* p = reinterpret_cast<void*>(static_cast<uintptr_t>(1));
+        HRESULT hr = g_dll.factory->CreateInstance(outer, __uuidof(IAudioProcessingObject), &p);
+        ExpectHr(t, "CreateInstance(externe, IAudioProcessingObject)", CLASS_E_NOAGGREGATION, hr);
+        if (p) t.Fail("CreateInstance refusé : pointeur de sortie non remis à nul");
+    }
+
+    // Agrégation acceptée : l'interne non délégant est rendu, l'externe n'est pas touché.
+    IUnknown* inner = nullptr;
+    HRESULT hr = g_dll.factory->CreateInstance(outer, __uuidof(IUnknown), reinterpret_cast<void**>(&inner));
+    if (FAILED(hr) || !inner) {
+        t.Fail("CreateInstance(externe, IUnknown) : %s", HrText(hr).c_str());
+        outer->Release();
+        return;
+    }
+    outer->SetInner(inner);
+    if (outer->Refs() != 1) t.Fail("création agrégée : compteur de l'externe %lu, attendu 1", outer->Refs());
+
+    // QI(IUnknown) sur l'interne : lui-même, pas l'externe.
+    {
+        IUnknown* self = nullptr;
+        hr = inner->QueryInterface(__uuidof(IUnknown), reinterpret_cast<void**>(&self));
+        if (FAILED(hr) || self != inner) t.Fail("interne : QI(IUnknown) ne rend pas le non délégant (%s)", HrText(hr).c_str());
+        if (self) self->Release();
+        if (outer->Refs() != 1) t.Fail("interne : QI(IUnknown) a touché l'externe (compteur %lu)", outer->Refs());
+    }
+
+    // QI(IAudioProcessingObject) sur l'interne, puis identité depuis l'interface.
+    IAudioProcessingObject* apo = nullptr;
+    hr = inner->QueryInterface(__uuidof(IAudioProcessingObject), reinterpret_cast<void**>(&apo));
+    if (FAILED(hr) || !apo) {
+        t.Fail("interne : QI(IAudioProcessingObject) : %s", HrText(hr).c_str());
+        outer->Release();
+        return;
+    }
+    if (outer->Refs() != 2) t.Fail("QI sur l'interne : compteur de l'externe %lu, attendu 2", outer->Refs());
+    {
+        IUnknown* id = nullptr;
+        hr = apo->QueryInterface(__uuidof(IUnknown), reinterpret_cast<void**>(&id));
+        if (FAILED(hr) || id != static_cast<IUnknown*>(outer))
+            t.Fail("identité : QI(IUnknown) depuis IAudioProcessingObject ne rend pas l'externe (%s)", HrText(hr).c_str());
+        if (id) id->Release();
+    }
+    // AddRef/Release via une interface de l'APO : compteur de l'externe.
+    {
+        const ULONG before = outer->Refs();
+        apo->AddRef();
+        if (outer->Refs() != before + 1) t.Fail("AddRef via l'APO : compteur externe %lu, attendu %lu", outer->Refs(), before + 1);
+        apo->Release();
+        if (outer->Refs() != before) t.Fail("Release via l'APO : compteur externe %lu, attendu %lu", outer->Refs(), before);
+    }
+
+    // Cycle complet via les interfaces obtenues de l'externe.
+    {
+        Endpoint e = MakeEndpoint(EndpointId(0x3501), true);
+        e.volume->Set(-10.0f, 0.5f, false);
+        Apo a;
+        a.apo = apo;
+        bool ok = SUCCEEDED(a.apo.As(&a.rt)) && SUCCEEDED(a.apo.As(&a.cfg)) && SUCCEEDED(a.apo.As(&a.notif)) &&
+                  SUCCEEDED(a.apo.As(&a.fx3));
+        if (!ok) t.Fail("agrégé : interface manquante");
+        if (ok && ExpectHr(t, "Initialize (agrégé)", S_OK, InitV3(a, e.collection.Get()))) {
+            Processor p(a, 2, 48000, 480);
+            if (ExpectHr(t, "LockForProcess (agrégé)", S_OK, p.Lock())) {
+                auto n = VolumeNotification::MakeV2(e.device.Get(), false, 0.5f, -10.0f, 0.0f);
+                Notify(t, a, n);
+                p.Settle(t, DbGain(-10.0f), "APOProcess (agrégé)");
+                ExpectHr(t, "UnlockForProcess (agrégé)", S_OK, p.Unlock());
+            }
+        }
+    }
+    apo->Release();
+    apo = nullptr;
+    if (outer->Refs() != 1) t.Fail("après libération des interfaces : compteur externe %lu, attendu 1", outer->Refs());
+
+    // Libération de l'externe : il relâche le non délégant, qui détruit l'objet.
+    outer->Release();
+    if (FakeOuter::s_live.load() != 0) t.Fail("externe non détruit");
+
+    // Plus aucun objet de la DLL : DllCanUnloadNow revient à S_OK (fabrique relâchée,
+    // elle sera recréée par EnsureDllLoaded au besoin).
+    g_dll.factory.Reset();
+    double t0 = NowMs();
+    hr = S_FALSE;
+    while (NowMs() - t0 < 3000) {
+        hr = g_dll.canUnloadNow();
+        if (hr == S_OK) break;
+        Sleep(10);
+    }
+    if (hr != S_OK) t.Fail("DllCanUnloadNow : %s après destruction de l'objet agrégé", HrText(hr).c_str());
+    else t.Info("DllCanUnloadNow = S_OK après %.0f ms", NowMs() - t0);
+}
+
 const TestEntry kTests[] = {
     { "T01", "Chargement, fabrique, création, QueryInterface", T01 },
     { "T02", "GetRegistrationProperties", T02 },
@@ -2699,6 +2852,7 @@ const TestEntry kTests[] = {
     { "T32", "Gain de secours, fil bloqué", T32 },
     { "T33", "Initialize : structure v3 agrandie de 16 octets", T33 },
     { "T34", "Journal de diagnostic (fichier, événements, plafond)", T34 },
+    { "T35", "Agrégation COM (création par audiodg)", T35 },
 };
 
 } // namespace

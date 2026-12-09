@@ -64,8 +64,10 @@ STDMETHODIMP ClassFactory::CreateInstance(IUnknown* pUnkOuter, REFIID riid, void
     else
     {
         *ppv = nullptr;
-        if (pUnkOuter) hr = CLASS_E_NOAGGREGATION; // agrégation refusée (section 12.4)
-        else hr = OpticalVolumeApo::Create(riid, ppv);
+        // Agrégation acceptée (audiodg crée l'APO agrégé avec IID_IUnknown) ; règle COM :
+        // en agrégation, toute autre interface que IID_IUnknown est refusée.
+        if (pUnkOuter && riid != __uuidof(IUnknown)) hr = CLASS_E_NOAGGREGATION;
+        else hr = OpticalVolumeApo::Create(pUnkOuter, riid, ppv);
     }
     if (trace::Enabled())
     {
