@@ -140,6 +140,9 @@ int wmain(int argc, wchar_t** argv)
     g_dll.statusDir = MakeStatusDir();
     SetEnvironmentVariableW(ov::kFastTimersEnv, L"1");
     SetEnvironmentVariableW(ov::kStatusDirEnv, g_dll.statusDir.c_str());
+    // Journal de diagnostic désactivé pour la DLL testée : il ne doit fausser aucune durée.
+    // T34 charge des copies de la DLL avec le journal actif.
+    SetEnvironmentVariableW(ov::kTraceEnv, L"0");
 
     HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(hrCom)) {

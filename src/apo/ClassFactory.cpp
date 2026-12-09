@@ -1,6 +1,7 @@
 #include "ClassFactory.h"
 
 #include "OpticalVolumeApo.h"
+#include "Trace.h"
 #include "VolumeShared.h"
 
 namespace ov {
@@ -17,15 +18,28 @@ ClassFactory::~ClassFactory()
 
 STDMETHODIMP ClassFactory::QueryInterface(REFIID riid, void** ppv)
 {
-    if (!ppv) return E_POINTER;
-    if (riid == __uuidof(IUnknown) || riid == __uuidof(IClassFactory))
+    HRESULT hr = S_OK;
+    if (!ppv)
+    {
+        hr = E_POINTER;
+    }
+    else if (riid == __uuidof(IUnknown) || riid == __uuidof(IClassFactory))
     {
         *ppv = static_cast<IClassFactory*>(this);
         AddRef();
-        return S_OK;
     }
-    *ppv = nullptr;
-    return E_NOINTERFACE;
+    else
+    {
+        *ppv = nullptr;
+        hr = E_NOINTERFACE;
+    }
+    if (trace::Enabled())
+    {
+        wchar_t iid[64] = {};
+        trace::DescribeIid(riid, iid, ARRAYSIZE(iid));
+        trace::LineHr(hr, L"fabrique : QueryInterface(%s)%s", iid, FAILED(hr) ? L" REFUSÉE" : L"");
+    }
+    return hr;
 }
 
 STDMETHODIMP_(ULONG) ClassFactory::AddRef()
@@ -42,10 +56,24 @@ STDMETHODIMP_(ULONG) ClassFactory::Release()
 
 STDMETHODIMP ClassFactory::CreateInstance(IUnknown* pUnkOuter, REFIID riid, void** ppv)
 {
-    if (!ppv) return E_POINTER;
-    *ppv = nullptr;
-    if (pUnkOuter) return CLASS_E_NOAGGREGATION; // agrégation refusée (section 12.4)
-    return OpticalVolumeApo::Create(riid, ppv);
+    HRESULT hr = S_OK;
+    if (!ppv)
+    {
+        hr = E_POINTER;
+    }
+    else
+    {
+        *ppv = nullptr;
+        if (pUnkOuter) hr = CLASS_E_NOAGGREGATION; // agrégation refusée (section 12.4)
+        else hr = OpticalVolumeApo::Create(riid, ppv);
+    }
+    if (trace::Enabled())
+    {
+        wchar_t iid[64] = {};
+        trace::DescribeIid(riid, iid, ARRAYSIZE(iid));
+        trace::LineHr(hr, L"fabrique : CreateInstance(externe %s, IID %s)", pUnkOuter ? L"non nul" : L"nul", iid);
+    }
+    return hr;
 }
 
 STDMETHODIMP ClassFactory::LockServer(BOOL fLock)
@@ -54,6 +82,7 @@ STDMETHODIMP ClassFactory::LockServer(BOOL fLock)
         g_lockCount.fetch_add(1);
     else
         g_lockCount.fetch_sub(1);
+    trace::Line(L"fabrique : LockServer(%s)", fLock ? L"TRUE" : L"FALSE");
     return S_OK;
 }
 

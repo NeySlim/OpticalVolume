@@ -1,5 +1,6 @@
 // Cas de test T01 à T26 (section 13.2 du document de conception), puis T27 à T32 :
-// non-régression des défauts relevés à la relecture du module.
+// non-régression des défauts relevés à la relecture du module ; T33 et T34 (révision 3) :
+// structure d'initialisation agrandie et journal de diagnostic.
 // Oracle indépendant : les attendus viennent du document (sections 5, 6 et 12),
 // pas du code de la DLL.
 #include "Fakes.h"
@@ -11,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <cwctype>
 #include <limits>
 #include <map>
@@ -695,12 +697,15 @@ void T03(TestContext& t)
         ExpectHr(t, "Initialize v2 mauvais CLSID", APOERR_INVALID_APO_CLSID, InitV2(a, e.collection.Get(), wrong));
     }
     {
-        // Tailles quelconques : tampon valide (CLSID correct), taille non reconnue.
+        // Tailles non reconnues (révision 3) : acceptées, car Windows peut être plus récent
+        // que le SDK. Seuls un pointeur nul avec une taille non nulle et un mauvais CLSID
+        // sont refusés. Tampon de zéros : aucun pointeur à suivre.
         alignas(8) BYTE buf[256]{};
         auto* base = reinterpret_cast<APOInitBaseStruct*>(buf);
         base->clsid = CLSID_OpticalVolumeApo;
-        // Attention : sizeof(v3) + 8 == sizeof(v2) ; on prend une taille au-delà de la plus grande.
+        // Attention : sizeof(v3) + 8 == sizeof(v2).
         const UINT32 sizes[] = { 7, static_cast<UINT32>(sizeof(APOInitBaseStruct)),
+                                 static_cast<UINT32>(sizeof(APOInitSystemEffects) + 8),
                                  static_cast<UINT32>(sizeof(APOInitSystemEffects2) + 8) };
         for (UINT32 s : sizes) {
             if (s == sizeof(APOInitSystemEffects) || s == sizeof(APOInitSystemEffects2) || s == sizeof(APOInitSystemEffects3))
@@ -709,7 +714,25 @@ void T03(TestContext& t)
             if (!CreateApo(t, a)) return;
             base->cbSize = s;
             HRESULT hr = a.apo->Initialize(s, buf);
-            if (hr != E_INVALIDARG) t.Fail("Initialize(taille %u) : attendu E_INVALIDARG, obtenu %s", s, HrText(hr).c_str());
+            if (hr != S_OK) t.Fail("Initialize(taille %u) : attendu S_OK (taille tolérée), obtenu %s", s, HrText(hr).c_str());
+            ExpectHr(t, "2e Initialize après taille tolérée", APOERR_ALREADY_INITIALIZED, a.apo->Initialize(s, buf));
+        }
+        // Mauvais CLSID avec une taille non reconnue : toujours refusé.
+        {
+            Apo a;
+            if (!CreateApo(t, a)) return;
+            base->clsid = wrong;
+            const UINT32 s = static_cast<UINT32>(sizeof(APOInitSystemEffects2) + 8);
+            base->cbSize = s;
+            ExpectHr(t, "Initialize taille non reconnue, mauvais CLSID", APOERR_INVALID_APO_CLSID, a.apo->Initialize(s, buf));
+            base->clsid = CLSID_OpticalVolumeApo;
+        }
+        // Pointeur nul avec une taille non nulle : E_INVALIDARG.
+        {
+            Apo a;
+            if (!CreateApo(t, a)) return;
+            ExpectHr(t, "Initialize(taille v3, nullptr)", E_INVALIDARG,
+                     a.apo->Initialize(static_cast<UINT32>(sizeof(APOInitSystemEffects3)), nullptr));
         }
     }
 }
@@ -2276,6 +2299,371 @@ void T32(TestContext& t)
     CloseHandle(gate);
 }
 
+// ===========================================================================
+// T33 Initialize : structure v3 agrandie de 16 octets (Windows plus récent que le SDK)
+// ===========================================================================
+struct GrownInitV3 {
+    APOInitSystemEffects3 v3;
+    BYTE extra[16];
+};
+static_assert(sizeof(GrownInitV3) == sizeof(APOInitSystemEffects3) + 16, "v3 agrandie de 16 octets");
+static_assert(sizeof(GrownInitV3) != sizeof(APOInitSystemEffects2), "taille distincte de v2");
+
+HRESULT InitGrownV3(Apo& a, IMMDeviceCollection* collection, BOOL discovery, const CLSID& clsid = CLSID_OpticalVolumeApo)
+{
+    GrownInitV3 init{};
+    init.v3.APOInit.cbSize = sizeof(init);
+    init.v3.APOInit.clsid = clsid;
+    init.v3.pDeviceCollection = collection;
+    init.v3.AudioProcessingMode = { 0xC18E2F7E, 0x933D, 0x4965, { 0xB7, 0xD1, 0x1E, 0xEF, 0x22, 0x8D, 0x2A, 0xF3 } };
+    init.v3.InitializeForDiscoveryOnly = discovery;
+    std::memset(init.extra, 0xCC, sizeof(init.extra)); // champs inconnus : jamais lus
+    return a.apo->Initialize(sizeof(init), reinterpret_cast<BYTE*>(&init));
+}
+
+void T33(TestContext& t)
+{
+    Endpoint e = MakeEndpoint(EndpointId(0x3301), false);
+    const std::wstring path = StatusPathFor(0x3301);
+    DeleteFileW(path.c_str());
+
+    // Instance normale : acceptée comme une v3, sortie retenue, volume appliqué.
+    {
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize v3 + 16 octets", S_OK, InitGrownV3(a, e.collection.Get(), FALSE))) return;
+        std::wstring id;
+        if (RegisteredDevice(t, a, APO_NOTIFICATION_TYPE_ENDPOINT_VOLUME2, &id, nullptr) &&
+            _wcsicmp(id.c_str(), e.device->Id().c_str()) != 0)
+            t.Fail("v3 agrandie : sortie retenue \"%s\"", Narrow(id).c_str());
+        Processor p(a, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        auto n = VolumeNotification::MakeV2(e.device.Get(), false, 0.3f, -15.0f, 0.0f);
+        Notify(t, a, n);
+        p.Settle(t, DbGain(-15.0f), "v3 agrandie, -15 dB");
+
+        std::string content;
+        double t0 = NowMs();
+        while (NowMs() - t0 < 3000) {
+            if (ReadStatusFile(path, content) && !StatusValue(content, "initStruct").empty()) break;
+            Sleep(10);
+        }
+        if (StatusValue(content, "initStruct") != "3")
+            t.Fail("fichier d'état : initStruct=%s, attendu 3", StatusValue(content, "initStruct").c_str());
+    }
+    // Instance de découverte : le drapeau est lu dans le préfixe v3.
+    {
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize v3 + 16 octets, découverte", S_OK, InitGrownV3(a, e.collection.Get(), TRUE))) return;
+        APO_NOTIFICATION_DESCRIPTOR* desc = nullptr;
+        DWORD count = 7;
+        HRESULT hr = a.notif->GetApoNotificationRegistrationInfo2(APO_NOTIFICATION_TYPE_ENDPOINT_VOLUME2, &desc, &count);
+        if (hr != S_OK || count != 0 || desc != nullptr) {
+            t.Fail("découverte (v3 agrandie) : %s, %lu descripteur(s), attendu S_OK et 0", HrText(hr).c_str(), count);
+            if (desc) {
+                if (desc[0].audioEndpointVolume.device) desc[0].audioEndpointVolume.device->Release();
+                CoTaskMemFree(desc);
+            }
+        }
+    }
+    // Mauvais CLSID : refusé, même avec une taille agrandie.
+    {
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        const CLSID wrong = { 0xEC1CC9CE, 0xFAED, 0x4822, { 0x82, 0x8A, 0x82, 0xA8, 0x1A, 0x6F, 0x01, 0x8F } };
+        ExpectHr(t, "Initialize v3 + 16 octets, mauvais CLSID", APOERR_INVALID_APO_CLSID,
+                 InitGrownV3(a, e.collection.Get(), FALSE, wrong));
+    }
+}
+
+// ===========================================================================
+// T34 Journal de diagnostic : fichier trace-<pid>.log, événements, répétitions, plafond
+// ===========================================================================
+
+// Copie de la DLL chargée avec le journal actif : module distinct, donc variables globales
+// et lecture d'OPTICALVOLUME_TRACE propres ; la DLL testée par les autres cas n'est pas touchée.
+struct TracedDll {
+    std::wstring path;
+    HMODULE module = nullptr;
+    PfnDllGetClassObject getClassObject = nullptr;
+    PfnDllCanUnloadNow canUnloadNow = nullptr;
+    ComPtr<IClassFactory> factory;
+};
+
+bool LoadTracedCopy(TestContext& t, const wchar_t* name, const wchar_t* traceValue, TracedDll& d)
+{
+    d.path = g_dll.statusDir + L"\\" + name;
+    if (!CopyFileW(g_dll.path.c_str(), d.path.c_str(), FALSE)) {
+        t.Fail("copie de la DLL vers %s : erreur %lu", Narrow(d.path).c_str(), GetLastError());
+        return false;
+    }
+    SetEnvironmentVariableW(ov::kTraceEnv, traceValue); // lue par DllMain de la copie
+    d.module = LoadLibraryExW(d.path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    const DWORD loadError = GetLastError();
+    SetEnvironmentVariableW(ov::kTraceEnv, L"0");
+    if (!d.module) {
+        t.Fail("LoadLibrary %s : erreur %lu", Narrow(d.path).c_str(), loadError);
+        return false;
+    }
+    d.getClassObject = reinterpret_cast<PfnDllGetClassObject>(GetProcAddress(d.module, "DllGetClassObject"));
+    d.canUnloadNow = reinterpret_cast<PfnDllCanUnloadNow>(GetProcAddress(d.module, "DllCanUnloadNow"));
+    if (!d.getClassObject || !d.canUnloadNow) {
+        t.Fail("exports absents dans la copie");
+        return false;
+    }
+    HRESULT hr = d.getClassObject(CLSID_OpticalVolumeApo, __uuidof(IClassFactory),
+                                  reinterpret_cast<void**>(d.factory.ReleaseAndGetAddressOf()));
+    if (FAILED(hr) || !d.factory) {
+        t.Fail("DllGetClassObject (copie) : %s", HrText(hr).c_str());
+        return false;
+    }
+    return true;
+}
+
+// Libère la copie et attend son déchargement effectif (les fils de travail rendent leur
+// propre référence en sortant). Le fichier de trace est fermé par DllMain.
+void UnloadTracedCopy(TestContext& t, TracedDll& d)
+{
+    d.factory.Reset();
+    if (!d.module) return;
+    double t0 = NowMs();
+    HRESULT hr = S_FALSE;
+    while (NowMs() - t0 < 3000) {
+        hr = d.canUnloadNow();
+        if (hr == S_OK) break;
+        Sleep(10);
+    }
+    if (hr != S_OK) {
+        t.Fail("copie : DllCanUnloadNow = %s après 3 s (copie conservée)", HrText(hr).c_str());
+        return;
+    }
+    DWORD code = SehFreeLibrary(d.module);
+    if (code) t.Fail("copie : exception 0x%08X dans FreeLibrary", static_cast<unsigned>(code));
+    d.module = nullptr;
+    t0 = NowMs();
+    while (GetModuleHandleW(d.path.c_str()) && NowMs() - t0 < 3000) Sleep(10);
+    if (GetModuleHandleW(d.path.c_str())) t.Fail("copie toujours chargée 3 s après FreeLibrary");
+    else DeleteFileW(d.path.c_str());
+}
+
+bool CreateApoFrom(TestContext& t, IClassFactory* factory, Apo& a)
+{
+    HRESULT hr = factory->CreateInstance(nullptr, __uuidof(IAudioProcessingObject),
+                                         reinterpret_cast<void**>(a.apo.GetAddressOf()));
+    if (FAILED(hr) || !a.apo) {
+        t.Fail("CreateInstance (copie) : %s", HrText(hr).c_str());
+        return false;
+    }
+    if (FAILED(a.apo.As(&a.rt)) || FAILED(a.apo.As(&a.cfg)) || FAILED(a.apo.As(&a.notif)) || FAILED(a.apo.As(&a.fx3))) {
+        t.Fail("interface manquante sur l'objet APO (copie)");
+        return false;
+    }
+    return true;
+}
+
+// Contenu d'un fichier à partir d'un décalage, lu en partage (le module peut l'avoir ouvert).
+std::string ReadFileFrom(const std::wstring& path, size_t offset)
+{
+    std::string content;
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return content;
+    LARGE_INTEGER size{};
+    if (GetFileSizeEx(h, &size) && static_cast<unsigned long long>(size.QuadPart) > offset) {
+        LARGE_INTEGER pos{};
+        pos.QuadPart = static_cast<LONGLONG>(offset);
+        SetFilePointerEx(h, pos, nullptr, FILE_BEGIN);
+        content.resize(static_cast<size_t>(size.QuadPart) - offset);
+        DWORD read = 0;
+        if (!ReadFile(h, &content[0], static_cast<DWORD>(content.size()), &read, nullptr)) read = 0;
+        content.resize(read);
+    }
+    CloseHandle(h);
+    return content;
+}
+
+size_t CountOf(const std::string& s, const std::string& needle)
+{
+    size_t n = 0;
+    for (size_t pos = s.find(needle); pos != std::string::npos; pos = s.find(needle, pos + needle.size())) ++n;
+    return n;
+}
+
+// Textes des événements de la source OpticalVolume émis par ce processus depuis `since`
+// (secondes depuis 1970), du plus récent au plus ancien. Journal Application, lecture
+// permise sans élévation.
+std::vector<std::string> ReadOurEvents(DWORD since)
+{
+    std::vector<std::string> result;
+    HANDLE log = OpenEventLogW(nullptr, L"Application");
+    if (!log) return result;
+    const std::string marker = "[pid " + std::to_string(GetCurrentProcessId()) + " ";
+    std::vector<BYTE> buf(0x10000);
+    bool done = false;
+    while (!done) {
+        DWORD read = 0, needed = 0;
+        if (!ReadEventLogW(log, EVENTLOG_SEQUENTIAL_READ | EVENTLOG_BACKWARDS_READ, 0, buf.data(),
+                           static_cast<DWORD>(buf.size()), &read, &needed)) {
+            if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && needed > buf.size()) {
+                buf.resize(needed);
+                continue;
+            }
+            break;
+        }
+        BYTE* p = buf.data();
+        while (read >= sizeof(EVENTLOGRECORD)) {
+            const auto* rec = reinterpret_cast<const EVENTLOGRECORD*>(p);
+            if (rec->Length == 0 || rec->Length > read) {
+                done = true;
+                break;
+            }
+            if (rec->TimeGenerated + 60 < since) { // plus ancien que le test : fin
+                done = true;
+                break;
+            }
+            const auto* source = reinterpret_cast<const wchar_t*>(p + sizeof(EVENTLOGRECORD));
+            if (rec->TimeGenerated + 2 >= since && _wcsicmp(source, ov::kTraceEventSource) == 0 && rec->NumStrings >= 1) {
+                std::string text = Narrow(reinterpret_cast<const wchar_t*>(p + rec->StringOffset));
+                if (text.find(marker) != std::string::npos) result.push_back(text);
+            }
+            read -= rec->Length;
+            p += rec->Length;
+        }
+    }
+    CloseEventLog(log);
+    return result;
+}
+
+void T34(TestContext& t)
+{
+    const DWORD since = static_cast<DWORD>(time(nullptr));
+    const std::wstring tracePath = g_dll.statusDir + L"\\trace-" + std::to_wstring(GetCurrentProcessId()) + L".log";
+    DeleteFileW(tracePath.c_str());
+
+    // --- Partie A : journal complet (événements + fichier) sur un scénario normal ---
+    {
+        TracedDll d;
+        if (!LoadTracedCopy(t, L"OvTraceA.dll", L"1", d)) return;
+        {
+            Endpoint e = MakeEndpoint(EndpointId(0x3401), true);
+            e.volume->Set(-12.0f, 0.5f, false);
+            Apo a;
+            if (CreateApoFrom(t, d.factory.Get(), a)) {
+                for (int i = 0; i < 5; ++i) { // répétitions : 3 lignes au plus
+                    IUnknown* p = nullptr;
+                    a.apo->QueryInterface(__uuidof(IAudioProcessingObjectVBR), reinterpret_cast<void**>(&p));
+                    if (p) p->Release();
+                }
+                ExpectHr(t, "Initialize v3 (copie)", S_OK, InitV3(a, e.collection.Get()));
+                auto req = MakeFormat(SampleKind::Int16, 2, 48000);
+                auto opp = MakeFormat(SampleKind::Float32, 2, 48000);
+                IAudioMediaType* sup = nullptr;
+                ExpectHr(t, "IsOutputFormatSupported int16 (copie)", S_FALSE,
+                         a.apo->IsOutputFormatSupported(opp.Get(), req.Get(), &sup));
+                if (sup) sup->Release();
+                Processor p(a, 2, 48000, 480);
+                if (ExpectHr(t, "LockForProcess (copie)", S_OK, p.Lock())) {
+                    auto n = VolumeNotification::MakeV2(e.device.Get(), false, 0.25f, -12.0f, 0.0f);
+                    Notify(t, a, n);
+                    for (int i = 0; i < 20; ++i) p.RunConst(t, 480);
+                    Sleep(400); // lecture initiale, rappel et repli (délais divisés par 10)
+                    ExpectHr(t, "UnlockForProcess (copie)", S_OK, p.Unlock());
+                }
+            }
+        } // destruction de l'instance : arrêt du fil de travail
+        UnloadTracedCopy(t, d);
+    }
+    const std::string a = ReadFileFrom(tracePath, 0);
+    if (a.empty()) {
+        t.Fail("fichier de trace %s absent ou vide", Narrow(tracePath).c_str());
+        return;
+    }
+    t.Info("partie A : %zu octets, %zu lignes dans %s", a.size(), CountOf(a, "\r\n"), Narrow(tracePath).c_str());
+    const char* expected[] = {
+        "(journal de diagnostic, compilé",
+        "événements = journal Application, source OpticalVolume",
+        "DllGetClassObject(CLSID {447372CA-F60F-4FCD-B086-E9778983C8D0}, IID IClassFactory) -> 0x00000000 (S_OK)",
+        "fabrique : CreateInstance(externe nul, IID IAudioProcessingObject) -> 0x00000000 (S_OK)",
+        "QueryInterface(IAudioSystemEffects3) -> 0x00000000 (S_OK)",
+        "QueryInterface(IAudioProcessingObjectVBR) REFUSÉE -> 0x80004002 (E_NOINTERFACE)",
+        "Initialize : cbDataSize 80 (attendu v1 56, v2 88, v3 80",
+        "Initialize : structure v3 (initStruct 3), découverte 0, mode DEFAULT",
+        "Initialize : collection[2] = {0.0.0.00000000}.{aef9835f-d797-4686-954e-a6b63a853401}",
+        "IsOutputFormatSupported : demandé [EXTENSIBLE/PCM, 2 can., 48000 Hz, 16 bits",
+        "suggestion EXTENSIBLE/IEEE_FLOAT, 2 can., 48000 Hz, 32 bits (valides 32)",
+        "LockForProcess : entrée[0] type",
+        "LockForProcess : verrouillé, 2 canaux, 48000 Hz, max 480 trames",
+        "fil de travail démarré : sortie {0.0.0.00000000}.{aef9835f-d797-4686-954e-a6b63a853401}",
+        "fil : CoInitializeEx(MTA) -> 0x00000000 (S_OK)",
+        "HandleNotification ENDPOINT_VOLUME2 : sourdine 0, scalaire 0.2500, maître -12.00 dB",
+        "fil : fichier d'état écrit",
+        "UnlockForProcess : APOProcess 20 appel(s) traité(s)",
+        "destructeur",
+        "DLL déchargée",
+    };
+    for (const char* e : expected)
+        if (a.find(e) == std::string::npos) t.Fail("trace : ligne attendue absente : \"%s\"", e);
+    const size_t vbr = CountOf(a, "QueryInterface(IAudioProcessingObjectVBR) REFUSÉE");
+    if (vbr != ov::kTraceMaxRepeats) t.Fail("répétitions : %zu lignes identiques, attendu %u", vbr, ov::kTraceMaxRepeats);
+    const std::string fileLine = "fichier = " + Narrow(tracePath);
+    if (a.find(fileLine) == std::string::npos) t.Fail("trace : chemin du fichier non annoncé (\"%s\")", fileLine.c_str());
+
+    // Événements : même texte, lisibles sans élévation dans le journal Application.
+    std::vector<std::string> events = ReadOurEvents(since);
+    t.Info("partie A : %zu événement(s) de la source OpticalVolume pour ce processus", events.size());
+    bool header = false, getClass = false;
+    for (const std::string& ev : events) {
+        if (ev.find("(journal de diagnostic, compilé") != std::string::npos) header = true;
+        if (ev.find("DllGetClassObject(CLSID {447372CA") != std::string::npos) getClass = true;
+    }
+    if (!header || !getClass)
+        t.Fail("journal Application : en-tête %s, DllGetClassObject %s (%zu événement(s))", header ? "vu" : "absent",
+               getClass ? "vu" : "absent", events.size());
+    const size_t eventsA = events.size();
+
+    // --- Partie B : fichier seulement (OPTICALVOLUME_TRACE=2), plafond du journal ---
+    {
+        TracedDll d;
+        if (!LoadTracedCopy(t, L"OvTraceB.dll", L"2", d)) return;
+        {
+            Apo b;
+            if (CreateApoFrom(t, d.factory.Get(), b)) {
+                for (unsigned i = 0; i < ov::kTraceMaxLines + 50; ++i) { // lignes toutes différentes
+                    IID iid = { 0x0BADF00D, 0x0000, 0x0000, { 0, 0, 0, 0, 0, 0, static_cast<BYTE>(i >> 8), static_cast<BYTE>(i) } };
+                    IUnknown* p = nullptr;
+                    HRESULT hr = b.apo->QueryInterface(iid, reinterpret_cast<void**>(&p));
+                    if (hr != E_NOINTERFACE) {
+                        t.Fail("QueryInterface synthétique %u : %s", i, HrText(hr).c_str());
+                        if (p) p->Release();
+                        break;
+                    }
+                }
+                // L'objet reste utilisable après le plafond.
+                ExpectHr(t, "Initialize après plafond", S_OK, b.apo->Initialize(0, nullptr));
+            }
+        }
+        UnloadTracedCopy(t, d);
+    }
+    const std::string bText = ReadFileFrom(tracePath, a.size());
+    const size_t linesB = CountOf(bText, "\r\n");
+    t.Info("partie B : %zu lignes", linesB);
+    if (linesB > ov::kTraceMaxLines) t.Fail("plafond dépassé : %zu lignes, attendu au plus %u", linesB, ov::kTraceMaxLines);
+    const std::string capped = "journal plafonné à " + std::to_string(ov::kTraceMaxLines) + " lignes";
+    const size_t capPos = bText.find(capped);
+    if (capPos == std::string::npos) t.Fail("ligne \"%s\" absente", capped.c_str());
+    else if (bText.find("\r\n", capPos) + 2 != bText.size()) t.Fail("lignes écrites après le plafond");
+    if (bText.find("événements = désactivés (OPTICALVOLUME_TRACE=2)") == std::string::npos)
+        t.Fail("partie B : mode fichier seul non annoncé");
+    events = ReadOurEvents(since);
+    for (const std::string& ev : events)
+        if (ev.find("{0BADF00D-") != std::string::npos) {
+            t.Fail("OPTICALVOLUME_TRACE=2 : un événement a été écrit (%s)", ev.c_str());
+            break;
+        }
+    if (events.size() < eventsA) t.Info("événements relus : %zu (partie A : %zu)", events.size(), eventsA);
+}
+
 const TestEntry kTests[] = {
     { "T01", "Chargement, fabrique, création, QueryInterface", T01 },
     { "T02", "GetRegistrationProperties", T02 },
@@ -2309,6 +2697,8 @@ const TestEntry kTests[] = {
     { "T30", "Valeur extrême dans le fichier d'état", T30 },
     { "T31", "Fichier d'état à l'arrêt", T31 },
     { "T32", "Gain de secours, fil bloqué", T32 },
+    { "T33", "Initialize : structure v3 agrandie de 16 octets", T33 },
+    { "T34", "Journal de diagnostic (fichier, événements, plafond)", T34 },
 };
 
 } // namespace

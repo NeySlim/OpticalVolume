@@ -1,9 +1,12 @@
 #include "AudioMediaType.h"
 
 #include <audioenginebaseapo.h>
+#include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <new>
 
+#include "Trace.h"
 #include "VolumeShared.h"
 
 namespace ov {
@@ -159,14 +162,138 @@ bool IsWithinEngineLimits(const UNCOMPRESSEDAUDIOFORMAT& format)
 
 bool IsFloat32(const UNCOMPRESSEDAUDIOFORMAT& format)
 {
+    // dwValidBitsPerSample = 0 : non renseigné (WAVE_FORMAT_IEEE_FLOAT sans extension,
+    // selon l'implémentation d'IAudioMediaType) ; pour un flottant 4 octets, c'est 32.
     return format.guidFormatType == kSubtypeIeeeFloat &&
            format.dwBytesPerSampleContainer == 4 &&
-           format.dwValidBitsPerSample == 32;
+           (format.dwValidBitsPerSample == 32 || format.dwValidBitsPerSample == 0);
 }
 
 UINT32 FramesPerSecond(const UNCOMPRESSEDAUDIOFORMAT& format)
 {
     return static_cast<UINT32>(format.fFramesPerSecond + 0.5f);
+}
+
+// ---------------------------------------------------------------------------
+// Description en clair pour le journal de diagnostic
+
+namespace {
+
+constexpr GUID kSubtypePcm =
+    { 0x00000001, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 } };
+
+// Copie protégée du format renvoyé par GetAudioFormat (mémoire appartenant à Windows) :
+// une structure plus courte qu'annoncé ne doit jamais faire tomber audiodg.
+bool CopyWaveFormat(const WAVEFORMATEX* source, WAVEFORMATEXTENSIBLE* copy)
+{
+    __try
+    {
+        std::memset(copy, 0, sizeof(*copy));
+        // Un PCMWAVEFORMAT n'a pas de champ cbSize : 16 octets seulement.
+        std::memcpy(copy, source, sizeof(WAVEFORMATEX) - sizeof(WORD));
+        if (source->wFormatTag != WAVE_FORMAT_PCM)
+        {
+            copy->Format.cbSize = source->cbSize;
+            if (source->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+                source->cbSize >= sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX))
+            {
+                std::memcpy(copy, source, sizeof(WAVEFORMATEXTENSIBLE));
+            }
+        }
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+const wchar_t* SubtypeName(const GUID& subtype)
+{
+    if (subtype == kSubtypeIeeeFloat) return L"IEEE_FLOAT";
+    if (subtype == kSubtypePcm) return L"PCM";
+    return nullptr;
+}
+
+} // namespace
+
+void DescribeMediaType(IAudioMediaType* type, wchar_t* text, size_t chars)
+{
+    if (!text || chars == 0) return;
+    text[0] = L'\0';
+    if (!type)
+    {
+        wcsncpy_s(text, chars, L"(nul)", _TRUNCATE);
+        return;
+    }
+
+    BOOL compressed = FALSE;
+    const HRESULT hrCompressed = type->IsCompressedFormat(&compressed);
+    wchar_t compressedText[48] = {};
+    if (FAILED(hrCompressed))
+        _snwprintf_s(compressedText, _TRUNCATE, L", IsCompressedFormat 0x%08X", static_cast<unsigned int>(hrCompressed));
+    else if (compressed)
+        wcsncpy_s(compressedText, L", compressé", _TRUNCATE);
+
+    WAVEFORMATEXTENSIBLE f;
+    const WAVEFORMATEX* wfx = type->GetAudioFormat();
+    if (wfx && CopyWaveFormat(wfx, &f))
+    {
+        wchar_t tag[64] = {};
+        wchar_t extra[64] = {};
+        switch (f.Format.wFormatTag)
+        {
+        case WAVE_FORMAT_PCM: wcsncpy_s(tag, L"PCM", _TRUNCATE); break;
+        case WAVE_FORMAT_IEEE_FLOAT: wcsncpy_s(tag, L"IEEE_FLOAT", _TRUNCATE); break;
+        case WAVE_FORMAT_DOLBY_AC3_SPDIF: wcsncpy_s(tag, L"DOLBY_AC3_SPDIF", _TRUNCATE); break;
+        case WAVE_FORMAT_EXTENSIBLE:
+            if (f.Format.cbSize >= sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX))
+            {
+                const wchar_t* name = SubtypeName(f.SubFormat);
+                if (name)
+                {
+                    _snwprintf_s(tag, _TRUNCATE, L"EXTENSIBLE/%s", name);
+                }
+                else
+                {
+                    wchar_t guid[40] = {};
+                    trace::FormatGuid(f.SubFormat, guid, ARRAYSIZE(guid));
+                    _snwprintf_s(tag, _TRUNCATE, L"EXTENSIBLE/%s", guid);
+                }
+                _snwprintf_s(extra, _TRUNCATE, L" (valides %u), masque 0x%lX", f.Samples.wValidBitsPerSample,
+                             f.dwChannelMask);
+            }
+            else
+            {
+                _snwprintf_s(tag, _TRUNCATE, L"EXTENSIBLE (cbSize %u trop petit)", f.Format.cbSize);
+            }
+            break;
+        default: _snwprintf_s(tag, _TRUNCATE, L"tag 0x%04X", f.Format.wFormatTag); break;
+        }
+        _snwprintf_s(text, chars, _TRUNCATE, L"%s, %u can., %lu Hz, %u bits%s, bloc %u%s", tag, f.Format.nChannels,
+                     f.Format.nSamplesPerSec, f.Format.wBitsPerSample, extra, f.Format.nBlockAlign, compressedText);
+        return;
+    }
+
+    // Sans WAVEFORMATEX : description par le format non compressé.
+    UNCOMPRESSEDAUDIOFORMAT u = {};
+    const HRESULT hr = type->GetUncompressedAudioFormat(&u);
+    if (FAILED(hr))
+    {
+        _snwprintf_s(text, chars, _TRUNCATE, L"illisible (GetAudioFormat nul, GetUncompressedAudioFormat 0x%08X%s)",
+                     static_cast<unsigned int>(hr), compressedText);
+        return;
+    }
+    wchar_t guid[40] = {};
+    const wchar_t* name = SubtypeName(u.guidFormatType);
+    if (!name)
+    {
+        trace::FormatGuid(u.guidFormatType, guid, ARRAYSIZE(guid));
+        name = guid;
+    }
+    _snwprintf_s(text, chars, _TRUNCATE, L"%s, %lu can., %.0f Hz, conteneur %lu octets, %lu bits valides, masque 0x%lX%s",
+                 name, u.dwSamplesPerFrame, static_cast<double>(u.fFramesPerSecond), u.dwBytesPerSampleContainer,
+                 u.dwValidBitsPerSample, u.dwChannelMask, compressedText);
 }
 
 HRESULT CheckFormatSupported(IAudioMediaType* opposite, IAudioMediaType* requested,

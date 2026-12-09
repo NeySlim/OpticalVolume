@@ -18,6 +18,7 @@ struct WorkerParams
     const wchar_t* endpointId = L"";    // "{0.0.0.00000000}.{guid}" ou vide
     const wchar_t* endpointGuid = L"";  // "{guid}" en minuscules ou vide (pas de fichier d'état)
     uint32_t initStruct = 0;
+    uint32_t instanceId = 0;            // numéro d'instance dans le journal de diagnostic
     FILETIME loadedUtc = {};            // premier LockForProcess de l'instance
     ULONGLONG lockTick = 0;             // GetTickCount64 au premier LockForProcess
 };

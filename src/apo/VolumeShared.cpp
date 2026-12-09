@@ -5,6 +5,8 @@
 #include <limits>
 #include <new>
 
+#include "Trace.h"
+
 namespace ov {
 
 std::atomic<long> g_objectCount{ 0 };
@@ -72,6 +74,42 @@ void LogError(const wchar_t* context, HRESULT hr)
                      static_cast<unsigned int>(hr)) > 0)
     {
         OutputDebugStringW(text);
+    }
+    trace::LineHr(hr, L"erreur : %s", context ? context : L"?");
+}
+
+bool GetStatusDirectory(wchar_t* dir, size_t chars)
+{
+    if (!dir || chars == 0) return false;
+    dir[0] = L'\0';
+    DWORD len = GetEnvironmentVariableW(kStatusDirEnv, dir, static_cast<DWORD>(chars));
+    if (len == 0 || len >= chars)
+    {
+        wchar_t programData[MAX_PATH] = {};
+        len = GetEnvironmentVariableW(L"ProgramData", programData, MAX_PATH);
+        if (len == 0 || len >= MAX_PATH) wcscpy_s(programData, L"C:\\ProgramData");
+        // _TRUNCATE : un chemin trop long est refusé au lieu de terminer le processus.
+        if (_snwprintf_s(dir, chars, _TRUNCATE, L"%s\\%s", programData, kStatusSubDir) < 0)
+        {
+            dir[0] = L'\0';
+            return false;
+        }
+    }
+    size_t dirLen = wcsnlen(dir, chars);
+    while (dirLen > 0 && (dir[dirLen - 1] == L'\\' || dir[dirLen - 1] == L'/')) dir[--dirLen] = L'\0';
+    return dirLen > 0;
+}
+
+const wchar_t* ProcessIgnoredReasonName(uint32_t reason)
+{
+    switch (reason)
+    {
+    case kIgnoredNone:            return L"aucun";
+    case kIgnoredNotLocked:       return L"non verrouillé";
+    case kIgnoredConnectionCount: return L"nombre de connexions";
+    case kIgnoredNullConnection:  return L"connexion nulle";
+    case kIgnoredNullBuffer:      return L"tampon nul";
+    default:                      return L"?";
     }
 }
 
@@ -171,6 +209,10 @@ void VolumeShared::PublishFallbackIfNothing()
     {
         targetGain.store(m_lastRealGain.load());
     }
+    // Hors temps réel (fil de travail, temporisateur ou LockForProcess).
+    trace::Line(L"gain de secours publié : %.1f dB (aucune valeur de volume reçue%s)",
+                gain > 0.0f ? 20.0 * log10(static_cast<double>(gain)) : -999.0,
+                seededFromCache.load() != 0 ? L", instance amorcée par le cache" : L"");
 }
 
 void VolumeShared::SeedFromCache(float gain)

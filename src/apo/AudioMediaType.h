@@ -47,6 +47,10 @@ bool IsFloat32(const UNCOMPRESSEDAUDIOFORMAT& format);
 // Fréquence arrondie à l'entier.
 UINT32 FramesPerSecond(const UNCOMPRESSEDAUDIOFORMAT& format);
 
+// Description en clair d'un format pour le journal (étiquette ou sous-type, canaux,
+// fréquence, bits, masque). Hors temps réel.
+void DescribeMediaType(IAudioMediaType* type, wchar_t* text, size_t chars);
+
 // Implémentation commune de IsInputFormatSupported / IsOutputFormatSupported.
 HRESULT CheckFormatSupported(IAudioMediaType* opposite, IAudioMediaType* requested,
                              IAudioMediaType** supported);

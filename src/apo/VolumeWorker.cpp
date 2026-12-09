@@ -7,6 +7,7 @@
 #include <cwchar>
 #include <new>
 
+#include "Trace.h"
 #include "VolumeShared.h"
 
 namespace ov {
@@ -16,6 +17,13 @@ namespace {
 constexpr size_t kIdChars = 128;
 constexpr size_t kGuidChars = 40;
 constexpr size_t kBodyChars = 1024;
+
+// Journal de diagnostic : nombre d'événements consignés au plus, et points de bilan du
+// traitement après le verrouillage (délais réels, non divisés par OPTICALVOLUME_FAST_TIMERS).
+constexpr uint32_t kMaxTracedCallbacks = 5;
+constexpr uint32_t kMaxTracedReads = 12;
+constexpr ULONGLONG kTraceCheckpoint1Ms = 2000;
+constexpr ULONGLONG kTraceCheckpoint2Ms = 15000;
 
 // ---------------------------------------------------------------------------
 // Rappel de repli IAudioEndpointVolumeCallback (section 5.3, étape 3).
@@ -60,7 +68,16 @@ public:
     {
         bool muted = false;
         float scalar = 1.0f;
-        if (!ReadNotification(data, &muted, &scalar)) return S_OK;
+        const bool readable = ReadNotification(data, &muted, &scalar);
+        // Premiers rappels consignés seulement (journal borné ; fil non temps réel).
+        if (trace::Enabled() && m_shared->tracedCallbacks.fetch_add(1) < kMaxTracedCallbacks)
+        {
+            if (readable)
+                trace::Line(L"rappel OnNotify : sourdine %d, scalaire %.4f", muted ? 1 : 0, static_cast<double>(scalar));
+            else
+                trace::Line(L"rappel OnNotify : données illisibles");
+        }
+        if (!readable) return S_OK;
         if (muted || !(scalar >= kScalarZero))
         {
             m_shared->PublishZero(muted, scalar, VolumeSource::Callback);
@@ -107,6 +124,7 @@ struct WorkerContext
     wchar_t endpointId[kIdChars] = {};
     wchar_t endpointGuid[kGuidChars] = {};
     uint32_t initStruct = 0;
+    uint32_t instanceId = 0;
     FILETIME loadedUtc = {};
     ULONGLONG lockTick = 0;
     HMODULE module = nullptr;
@@ -190,6 +208,22 @@ public:
         bool callbackDone = false;
         bool fallbackDone = false;
 
+        // Bilans du traitement pour le journal (seulement s'il est actif).
+        const bool tracing = trace::Enabled();
+        const ULONGLONG checkpoint1At = t0 + kTraceCheckpoint1Ms;
+        const ULONGLONG checkpoint2At = t0 + kTraceCheckpoint2Ms;
+        bool checkpoint1Done = !tracing;
+        bool checkpoint2Done = !tracing;
+
+        if (tracing)
+        {
+            trace::Line(L"#%u fil de travail démarré : sortie %s (IMMDevice %s), fichier d'état %s, amorcé par le cache %d",
+                        m_ctx.instanceId, m_ctx.endpointId[0] ? m_ctx.endpointId : L"(inconnue)",
+                        m_ctx.endpoint ? L"fourni" : L"à obtenir par l'ID",
+                        m_statusEnabled ? m_statusPath : L"(désactivé : GUID de sortie inconnu)",
+                        m_shared.seededFromCache.load() != 0 ? 1 : 0);
+        }
+
         for (;;)
         {
             const ULONGLONG now = GetTickCount64();
@@ -206,7 +240,11 @@ public:
             if (!callbackDone && now >= callbackAt)
             {
                 callbackDone = true;
-                const bool registered = m_shared.notificationsReceived.load() == 0 && RegisterCallback();
+                const uint32_t notifications = m_shared.notificationsReceived.load();
+                const bool registered = notifications == 0 && RegisterCallback();
+                trace::Line(L"#%u fil : échéance du rappel de repli, %u notification(s) reçue(s), rappel %s",
+                            m_ctx.instanceId, notifications,
+                            registered ? L"enregistré" : (notifications ? L"inutile" : L"non enregistré"));
                 if (registered) ReadAndPublish(VolumeSource::Callback);
                 else if (m_shared.known.load() != 1) ReadAndPublish(VolumeSource::InitialRead);
             }
@@ -225,11 +263,24 @@ public:
             UpdateCache();
             const bool statusPending = UpdateStatusFile(now, timings.statusMinIntervalMs);
 
+            if (!checkpoint1Done && now >= checkpoint1At)
+            {
+                checkpoint1Done = true;
+                TraceStats(L"bilan à 2 s");
+            }
+            if (!checkpoint2Done && now >= checkpoint2At)
+            {
+                checkpoint2Done = true;
+                TraceStats(L"bilan à 15 s");
+            }
+
             // Prochaine échéance.
             ULONGLONG next = ~0ull;
             if (!initialDone) next = Min(next, initialAt);
             if (!callbackDone) next = Min(next, callbackAt);
             if (!fallbackDone) next = Min(next, fallbackAt);
+            if (!checkpoint1Done) next = Min(next, checkpoint1At);
+            if (!checkpoint2Done) next = Min(next, checkpoint2At);
             if (statusPending) next = Min(next, m_lastWriteTick + timings.statusMinIntervalMs);
 
             DWORD timeout = INFINITE;
@@ -259,6 +310,7 @@ public:
             GainCacheStore(m_ctx.endpointId, m_shared.targetGain.load());
         }
         UpdateStatusFile(GetTickCount64(), 0);
+        TraceStats(L"arrêt du fil de travail");
     }
 
     // Libère tous les objets COM (avant CoUninitialize).
@@ -286,10 +338,31 @@ public:
 private:
     static ULONGLONG Min(ULONGLONG a, ULONGLONG b) { return a < b ? a : b; }
 
+    static double GainDb(float gain)
+    {
+        return gain > 0.0f ? 20.0 * log10(static_cast<double>(gain)) : -999.0;
+    }
+
     void Fail(const wchar_t* context, HRESULT hr)
     {
         m_shared.NoteError(hr);
         LogError(context, hr);
+    }
+
+    // Bilan pour le journal : ce que le temps réel a vu (atomiques) et l'état du volume.
+    void TraceStats(const wchar_t* when)
+    {
+        if (!trace::Enabled()) return;
+        trace::Line(L"#%u fil, %s : APOProcess %u appel(s) traité(s) dont %u silencieux, %u ignoré(s) (1re raison : %s), "
+                    L"1er tampon drapeaux %u trames %u ; gain cible %.1f dB, source %hs, notifications %u, rappel %u, "
+                    L"dernière erreur 0x%08X",
+                    m_ctx.instanceId, when, m_shared.processCalls.load(), m_shared.processSilentCalls.load(),
+                    m_shared.processIgnored.load(), ProcessIgnoredReasonName(m_shared.processIgnoredReason.load()),
+                    m_shared.firstBufferFlags.load(), m_shared.firstBufferFrames.load(),
+                    GainDb(m_shared.targetGain.load()),
+                    VolumeSourceName(static_cast<VolumeSource>(m_shared.source.load())),
+                    m_shared.notificationsReceived.load(), m_shared.callbackRegistered.load(),
+                    static_cast<unsigned int>(m_shared.lastError.load()));
     }
 
     // Obtient IAudioEndpointVolume sur la sortie (une fois réussi, l'objet est gardé).
@@ -317,6 +390,7 @@ private:
                 return false;
             }
             m_ctx.endpoint = device;
+            trace::Line(L"#%u fil : IMMDevice obtenu par IMMDeviceEnumerator::GetDevice", m_ctx.instanceId);
         }
 
         IAudioEndpointVolume* volume = nullptr;
@@ -328,6 +402,7 @@ private:
             return false;
         }
         m_volume = volume;
+        trace::LineHr(hr, L"#%u fil : IMMDevice::Activate(IAudioEndpointVolume)", m_ctx.instanceId);
         return true;
     }
 
@@ -369,8 +444,19 @@ private:
             Fail(L"IAudioEndpointVolume::GetVolumeRange", hr);
             maxDb = NAN; // ComputeTargetGain prend alors 0 dB comme maximum
         }
-        if (m_shared.notificationsReceived.load() != notificationsBefore) return;
-        m_shared.Publish(muted != FALSE, scalar, masterDb, maxDb, source);
+        const bool superseded = m_shared.notificationsReceived.load() != notificationsBefore;
+        if (!superseded) m_shared.Publish(muted != FALSE, scalar, masterDb, maxDb, source);
+        if (trace::Enabled() && m_tracedReads < kMaxTracedReads)
+        {
+            ++m_tracedReads;
+            // Appels réussis (un échec est consigné par Fail avec son HRESULT).
+            trace::Line(L"#%u fil : lecture du volume (%hs) réussie : maître %.2f dB, scalaire %.4f, sourdine %d, "
+                        L"max %.2f dB -> %s, gain cible %.1f dB",
+                        m_ctx.instanceId, VolumeSourceName(source), static_cast<double>(masterDb),
+                        static_cast<double>(scalar), muted ? 1 : 0, static_cast<double>(maxDb),
+                        superseded ? L"non publiée (notification plus récente)" : L"publiée",
+                        GainDb(m_shared.targetGain.load()));
+        }
     }
 
     // Renvoie true si le rappel vient d'être enregistré.
@@ -392,6 +478,7 @@ private:
         }
         m_callback = callback;
         m_shared.callbackRegistered.store(1);
+        trace::LineHr(hr, L"#%u fil : IAudioEndpointVolume::RegisterControlChangeNotify", m_ctx.instanceId);
         return true;
     }
 
@@ -412,18 +499,9 @@ private:
     {
         if (m_ctx.endpointGuid[0] == L'\0') return;
 
+        // Un chemin trop long désactive le fichier au lieu de terminer le processus.
         wchar_t dir[MAX_PATH] = {};
-        DWORD len = GetEnvironmentVariableW(kStatusDirEnv, dir, MAX_PATH);
-        if (len == 0 || len >= MAX_PATH)
-        {
-            wchar_t programData[MAX_PATH] = {};
-            len = GetEnvironmentVariableW(L"ProgramData", programData, MAX_PATH);
-            if (len == 0 || len >= MAX_PATH) wcscpy_s(programData, L"C:\\ProgramData");
-            // _TRUNCATE : un chemin trop long désactive le fichier au lieu de terminer le processus.
-            if (_snwprintf_s(dir, _TRUNCATE, L"%s\\%s", programData, kStatusSubDir) < 0) return;
-        }
-        size_t dirLen = wcsnlen(dir, MAX_PATH);
-        while (dirLen > 0 && (dir[dirLen - 1] == L'\\' || dir[dirLen - 1] == L'/')) dir[--dirLen] = L'\0';
+        if (!GetStatusDirectory(dir, MAX_PATH)) return;
 
         if (_snwprintf_s(m_statusPath, _TRUNCATE, L"%s\\%s.txt", dir, m_ctx.endpointGuid) < 0 ||
             _snwprintf_s(m_statusTmpPath, _TRUNCATE, L"%s\\%s.tmp", dir, m_ctx.endpointGuid) < 0)
@@ -530,17 +608,26 @@ private:
         {
             StatusFail(L"fichier d'état (remplacement)");
             DeleteFileW(m_statusTmpPath);
+            return;
+        }
+        if (!m_statusWrittenOnce)
+        {
+            m_statusWrittenOnce = true;
+            trace::Line(L"#%u fil : fichier d'état écrit : %s", m_ctx.instanceId, m_statusPath);
         }
     }
 
-    // Erreur d'écriture : notée, et envoyée au débogueur une seule fois par code distinct.
+    // Erreur d'écriture : notée, et envoyée au débogueur et au journal une seule fois par
+    // code distinct, avec le chemin.
     void StatusFail(const wchar_t* context)
     {
         const HRESULT hr = HRESULT_FROM_WIN32(GetLastError());
         m_shared.NoteError(hr);
         if (hr != m_lastStatusError)
         {
-            LogError(context, hr);
+            wchar_t text[64 + MAX_PATH];
+            _snwprintf_s(text, _TRUNCATE, L"#%u %s %s", m_ctx.instanceId, context, m_statusTmpPath);
+            LogError(text, hr);
             m_lastStatusError = hr;
         }
     }
@@ -558,8 +645,10 @@ private:
     wchar_t m_statusTmpPath[MAX_PATH] = {};
     char m_lastBody[kBodyChars] = {};
     bool m_hasWritten = false;
+    bool m_statusWrittenOnce = false;
     ULONGLONG m_lastWriteTick = 0;
     HRESULT m_lastStatusError = S_OK;
+    uint32_t m_tracedReads = 0;
 };
 
 void RunWorker(WorkerContext& ctx)
@@ -569,6 +658,10 @@ void RunWorker(WorkerContext& ctx)
     {
         ctx.shared->NoteError(hrCo);
         LogError(L"CoInitializeEx", hrCo);
+    }
+    else
+    {
+        trace::LineHr(hrCo, L"#%u fil : CoInitializeEx(MTA)", ctx.instanceId);
     }
     {
         Worker worker(ctx);
@@ -615,6 +708,7 @@ HRESULT StartVolumeWorker(const WorkerParams& params, HANDLE* thread)
     wcsncpy_s(ctx->endpointId, params.endpointId ? params.endpointId : L"", _TRUNCATE);
     wcsncpy_s(ctx->endpointGuid, params.endpointGuid ? params.endpointGuid : L"", _TRUNCATE);
     ctx->initStruct = params.initStruct;
+    ctx->instanceId = params.instanceId;
     ctx->loadedUtc = params.loadedUtc;
     ctx->lockTick = params.lockTick;
 

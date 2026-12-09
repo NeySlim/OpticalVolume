@@ -84,7 +84,16 @@ private:
     void StartFallbackTimer();
     void StopFallbackTimer();
 
+    // Temps réel : compte un appel d'APOProcess sans effet (atomiques seulement).
+    void NoteProcessIgnored(uint32_t reason);
+    // Journal (hors temps réel).
+    void TraceProcessStats(const wchar_t* when);
+    void TraceFormatQuery(const wchar_t* method, IAudioMediaType* opposite, IAudioMediaType* requested,
+                          IAudioMediaType** supported, HRESULT hr);
+    void TraceConnections(const wchar_t* side, UINT32 count, APO_CONNECTION_DESCRIPTOR** connections);
+
     std::atomic<ULONG> m_ref{ 1 };
+    uint32_t m_id = 0;                   // numéro d'instance dans le journal (#1, #2...)
     SRWLOCK m_lock = SRWLOCK_INIT;       // méthodes non temps réel uniquement
     VolumeShared* m_shared = nullptr;    // jamais nul après Create
 

@@ -42,8 +42,24 @@ extern std::atomic<long> g_objectCount; // objets COM vivants (APO, fabriques, r
 extern std::atomic<long> g_lockCount;   // IClassFactory::LockServer
 extern std::atomic<long> g_workerCount; // fils de travail vivants
 
-// Journal hors temps réel : OutputDebugStringW("[OpticalVolume] <contexte> : 0x........").
+// Journal hors temps réel : OutputDebugStringW("[OpticalVolume] <contexte> : 0x........"),
+// et la même ligne dans le journal de diagnostic (Trace.h).
 void LogError(const wchar_t* context, HRESULT hr);
+
+// Dossier du fichier d'état et du fichier de trace : OPTICALVOLUME_STATUS_DIR si définie,
+// sinon %ProgramData%\OpticalVolume\Etat. Sans séparateur final. false si trop long.
+bool GetStatusDirectory(wchar_t* dir, size_t chars);
+
+// Raisons pour lesquelles APOProcess n'a rien traité (diagnostic, premier cas retenu).
+enum ProcessIgnoredReason : uint32_t
+{
+    kIgnoredNone = 0,
+    kIgnoredNotLocked = 1,
+    kIgnoredConnectionCount = 2,
+    kIgnoredNullConnection = 3,
+    kIgnoredNullBuffer = 4,
+};
+const wchar_t* ProcessIgnoredReasonName(uint32_t reason);
 
 static_assert(std::atomic<float>::is_always_lock_free, "std::atomic<float> doit être sans verrou");
 static_assert(std::atomic<uint32_t>::is_always_lock_free, "std::atomic<uint32_t> doit être sans verrou");
@@ -96,6 +112,20 @@ public:
     std::atomic<uint32_t> sampleRate{ 0 };
     std::atomic<uint32_t> channels{ 0 };
     std::atomic<uint32_t> locked{ 0 };
+
+    // Diagnostic d'APOProcess : seules écritures faites depuis le temps réel (atomiques,
+    // relaxed, sans attente). Consignées hors temps réel par le fil de travail,
+    // UnlockForProcess et le destructeur.
+    std::atomic<uint32_t> processCalls{ 0 };        // appels qui ont traité un tampon
+    std::atomic<uint32_t> processSilentCalls{ 0 };  // dont tampons BUFFER_SILENT
+    std::atomic<uint32_t> processIgnored{ 0 };      // appels sans effet (voir ProcessIgnoredReason)
+    std::atomic<uint32_t> processIgnoredReason{ kIgnoredNone }; // raison du premier appel ignoré
+    std::atomic<uint32_t> firstBufferFlags{ 0 };    // drapeaux du premier tampon traité
+    std::atomic<uint32_t> firstBufferFrames{ 0 };   // u32ValidFrameCount du premier tampon traité
+
+    // Nombre de notifications et de rappels déjà consignés dans le journal (bornés).
+    std::atomic<uint32_t> tracedNotifications{ 0 };
+    std::atomic<uint32_t> tracedCallbacks{ 0 };
 
     HANDLE wakeEvent = nullptr; // auto-réinitialisé
     HANDLE stopEvent = nullptr; // réinitialisation manuelle

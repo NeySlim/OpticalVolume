@@ -1,6 +1,6 @@
 # OpticalVolume — document de conception
 
-Version du document : 2 (2026-12-09). Statut : référence pour l'implémentation v1.0.0. La section 17 liste les changements apportés après relecture ; elle l'emporte sur les sections antérieures.
+Version du document : 3 (2026-12-09). Statut : référence pour l'implémentation v1.0.0. Les sections 17 et 18 listent les changements apportés après relecture puis après le premier essai réel ; la plus récente l'emporte.
 
 Ce document est la source de vérité. Les trois agents de code s'y conforment. Toute
 modification d'une interface figée (section 12) passe par une mise à jour de ce
@@ -1392,3 +1392,62 @@ indiquées.
 
 Pas de licence ni d'intégration continue pour l'instant ; dépôt privé ; compilation et
 tests en local.
+
+---
+
+## 18. Modifications après le premier essai réel (révision 3)
+
+Constat du premier essai (2026-12-09, Windows 26300) : `audiodg.exe` charge bien la DLL
+non signée depuis l'emplacement EFX, mais le module n'entre pas en service (aucun fichier
+d'état, son au niveau d'avant l'installation). Windows ne consigne rien. Cette révision
+ajoute un journal de diagnostic et assouplit ce qui était plus strict que le contrat du
+SDK. Elle l'emporte sur la section 17.
+
+### Journal de diagnostic
+
+- **Canaux** : journal d'événements « Application », source `OpticalVolume` non
+  enregistrée (`RegisterEventSourceW` / `ReportEventW`, texte dans la première donnée de
+  l'événement), et fichier `<dossier d'état>\trace-<pid>.log` (UTF-8 avec marque d'ordre,
+  ajout ligne par ligne), avec repli dans `GetTempPathW`. Le premier événement indique le
+  fichier retenu ou l'erreur d'ouverture, ainsi que la date de compilation de la DLL.
+- **Contenu** : toutes les entrées non temps réel avec arguments et HRESULT (chargement,
+  `DllGetClassObject`, `CreateInstance`, chaque `QueryInterface` avec les refus marqués,
+  `Initialize`, requêtes de format, `LockForProcess`, `UnlockForProcess`, notifications,
+  étapes du fil de travail, destructeur). Bilan du fil à 2 s et à 15 s après le
+  verrouillage. Un HRESULT en échec donne un événement d'avertissement.
+- **Temps réel** : `APOProcess` n'écrit rien ; il met à jour des compteurs atomiques
+  (5.4 et 6.3 : les `fetch_add` relaxés sur ces compteurs sont permis).
+- **Bornes** : 400 lignes par chargement puis « journal plafonné » ; une ligne identique
+  au plus 3 fois, sans tenir compte du numéro d'instance. Aucune E/S dans `DllMain`, sauf
+  la dernière ligne et la fermeture du fichier au déchargement.
+- **Réglage** : variable `OPTICALVOLUME_TRACE` lue au chargement (`0` = désactivé,
+  `2` = fichier seul, sinon événements et fichier). Le banc la fixe à `0`.
+- **Constantes (12.2)** : `kTraceEnv`, `kTraceEventSource = L"OpticalVolume"`,
+  `kTraceMaxLines = 400`, `kTraceMaxRepeats = 3`.
+- **Lecture sans élévation** :
+  `Get-WinEvent -LogName Application -FilterXPath "*[System[Provider[@Name='OpticalVolume']]]"`
+  (le texte est dans `Properties[0]`, pas dans `Message`).
+- **Limite** : chaque redémarrage d'`audiodg` crée un `trace-<pid>.log` (60 ko au plus)
+  et ajoute au plus 400 événements au journal Application. À désactiver par défaut une
+  fois le module validé.
+
+### Tolérance
+
+- **5.1, `Initialize`** : pointeur nul avec une taille non nulle → `E_INVALIDARG`. Taille
+  inférieure à `APOInitBaseStruct` → acceptée sans structure. Sinon le CLSID est vérifié
+  (`APOERR_INVALID_APO_CLSID`), puis : 88 octets = v2, 56 = v1, toute taille >= 80 (sauf
+  88) = préfixe v3, autre taille = acceptée sans lire la structure (pas de sortie connue,
+  donc gain de secours).
+- **6.4, `LockForProcess`** : un flottant 4 octets annoncé avec
+  `dwValidBitsPerSample = 0` est accepté. Un `u32MaxFrameCount` nul d'un côté est
+  remplacé par celui de l'autre.
+- **6.5** : `LogError` écrit aussi dans le journal de diagnostic.
+
+### Tests
+
+- **13.1** : le banc fixe `OPTICALVOLUME_TRACE=0` avant de charger la DLL.
+- **13.2** : T03 modifié (tailles non reconnues acceptées ; mauvais CLSID et pointeur nul
+  toujours refusés) ; T33 (v3 agrandie de 16 octets) ; T34 (journal : fichier,
+  événements relus, 3 répétitions, plafond, mode fichier seul).
+- **13.3** : le test de simulation refuse de tourner quand OpticalVolume est réellement
+  installé sur la sortie.

@@ -21,5 +21,11 @@ inline constexpr DWORD  kCacheMaxAgeMs         = 2000; // âge maximal d'une ent
 inline constexpr wchar_t kStatusDirEnv[]       = L"OPTICALVOLUME_STATUS_DIR";
 inline constexpr wchar_t kFastTimersEnv[]      = L"OPTICALVOLUME_FAST_TIMERS"; // "1" : délais divisés par 10
 inline constexpr wchar_t kStatusSubDir[]       = L"OpticalVolume\\Etat";       // sous %ProgramData%
+// Journal de diagnostic (révision 3) : "0" = désactivé, "2" = fichier seulement, sinon
+// événements (journal Application, source OpticalVolume) + fichier trace-<pid>.log.
+inline constexpr wchar_t kTraceEnv[]           = L"OPTICALVOLUME_TRACE";
+inline constexpr wchar_t kTraceEventSource[]   = L"OpticalVolume";
+inline constexpr unsigned kTraceMaxLines       = 400;  // lignes au plus par chargement de la DLL
+inline constexpr unsigned kTraceMaxRepeats     = 3;    // une ligne identique au plus 3 fois
 float ComputeTargetGain(bool muted, float scalar, float masterDb, float maxDb); // définie dans VolumeShared.cpp
 }
