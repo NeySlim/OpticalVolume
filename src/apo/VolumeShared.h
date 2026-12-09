@@ -31,6 +31,7 @@ struct Timings
     DWORD callbackFallbackMs;
     DWORD fallbackGainDelayMs;
     DWORD statusMinIntervalMs;
+    DWORD cacheMaxAgeMs;
 };
 
 void InitTimingsFromEnvironment(); // appelée une fois depuis DllMain
@@ -63,7 +64,9 @@ public:
     void Publish(bool muted, float scalar, float masterDb, float maxDb, VolumeSource source);
     // Publication immédiate du silence (sourdine ou curseur à 0 %) sans connaître les dB.
     void PublishZero(bool muted, float scalar, VolumeSource source);
-    // Gain de secours (-30 dB), seulement si aucune valeur n'a jamais été obtenue.
+    // Gain de secours (-30 dB), seulement si aucune valeur n'a jamais été obtenue. Si
+    // l'instance a été amorcée par le cache, le plus faible des deux gains est retenu.
+    // Appelée par le fil de travail et par le temporisateur de repli (idempotente).
     void PublishFallbackIfNothing();
     // Gain de départ repris du cache de processus (ne compte pas comme valeur reçue).
     void SeedFromCache(float gain);
@@ -107,12 +110,14 @@ private:
 
     std::atomic<long> m_ref{ 1 };
     std::atomic<float> m_lastRealGain{ 0.0f };
+    std::atomic<float> m_seedGain{ 0.0f };
     std::atomic<uint32_t> m_pendingRead{ static_cast<uint32_t>(VolumeSource::None) };
 };
 
-// Cache de processus : dernier gain publié par ID de sortie (16 entrées, SRWLOCK).
-// Jamais utilisé depuis APOProcess.
-bool GainCacheLookup(const wchar_t* endpointId, float* gain);
+// Cache de processus : dernier gain publié par ID de sortie (16 entrées, SRWLOCK), horodaté
+// à chaque écriture. Une entrée plus vieille que maxAgeMs est ignorée : sans instance vivante,
+// personne ne la tient à jour. Jamais utilisé depuis APOProcess.
+bool GainCacheLookup(const wchar_t* endpointId, float* gain, DWORD maxAgeMs);
 void GainCacheStore(const wchar_t* endpointId, float gain);
 
 } // namespace ov

@@ -81,6 +81,8 @@ private:
     void SelectEndpoint(IMMDeviceCollection* collection, IPropertyStore* endpointProperties);
     bool IsOurEndpoint(IMMDevice* device) const;
     void StopWorker();
+    void StartFallbackTimer();
+    void StopFallbackTimer();
 
     std::atomic<ULONG> m_ref{ 1 };
     SRWLOCK m_lock = SRWLOCK_INIT;       // méthodes non temps réel uniquement
@@ -96,6 +98,9 @@ private:
 
     // Fil de travail.
     HANDLE m_workerThread = nullptr;
+    // Échéance du gain de secours, hors du fil de travail (qui peut rester bloqué dans un
+    // appel MMDevAPI) : temporisateur du pool de fils, à tir unique.
+    PTP_TIMER m_fallbackTimer = nullptr;
     bool m_workerStarted = false;
     bool m_everLocked = false;
 

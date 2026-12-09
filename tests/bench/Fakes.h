@@ -117,6 +117,8 @@ public:
     FakeMMDevice(const wchar_t* id, FakeEndpointVolume* volume);
 
     void SetActivateResult(HRESULT hr);
+    // gate non nul : Activate attend que cet événement soit signalé (appel système bloqué).
+    void SetActivateGate(HANDLE gate) { m_activateGate = gate; }
     long ActivateCalls() const { return m_activateCalls.load(); }
     ULONG RefCount() const { return m_ref.load(); }
     const std::wstring& Id() const { return m_id; }
@@ -140,6 +142,7 @@ private:
     FakeEndpointVolume* m_volume; // référence détenue
     std::atomic<HRESULT> m_activateHr;
     std::atomic<long> m_activateCalls{ 0 };
+    std::atomic<HANDLE> m_activateGate{ nullptr };
 };
 
 // ---------------------------------------------------------------------------

@@ -120,9 +120,17 @@ void FormatUtc(const FILETIME& time, char* text, size_t size)
         strcpy_s(text, size, "1601-01-01T00:00:00Z");
         return;
     }
-    sprintf_s(text, size, "%04u-%02u-%02uT%02u:%02u:%02uZ", st.wYear, st.wMonth, st.wDay, st.wHour,
-              st.wMinute, st.wSecond);
+    // _snprintf_s + _TRUNCATE partout : sprintf_s termine le processus si le tampon est trop petit.
+    if (_snprintf_s(text, size, _TRUNCATE, "%04u-%02u-%02uT%02u:%02u:%02uZ", st.wYear, st.wMonth, st.wDay,
+                    st.wHour, st.wMinute, st.wSecond) < 0)
+    {
+        strcpy_s(text, size, "1601-01-01T00:00:00Z");
+    }
 }
+
+// Au-delà de cette amplitude, une valeur en dB ou un scalaire n'a plus de sens : écrite
+// comme infinie, ce qui borne aussi la longueur du texte.
+constexpr float kFormatMaxMagnitude = 1e6f;
 
 void FormatFloat(float value, int decimals, char* text, size_t size)
 {
@@ -131,13 +139,16 @@ void FormatFloat(float value, int decimals, char* text, size_t size)
         strcpy_s(text, size, "nan");
         return;
     }
-    if (std::isinf(value))
+    if (std::isinf(value) || value >= kFormatMaxMagnitude || value <= -kFormatMaxMagnitude)
     {
         strcpy_s(text, size, value < 0.0f ? "-inf" : "inf");
         return;
     }
     if (value == 0.0f) value = 0.0f; // évite "-0.0"
-    sprintf_s(text, size, "%.*f", decimals, static_cast<double>(value));
+    if (_snprintf_s(text, size, _TRUNCATE, "%.*f", decimals, static_cast<double>(value)) < 0)
+    {
+        strcpy_s(text, size, "nan");
+    }
 }
 
 // Copie ASCII d'une chaîne large (les ID de sortie sont en ASCII ; le reste devient '?').
@@ -169,6 +180,12 @@ public:
         const ULONGLONG t0 = m_ctx.lockTick;
         const HANDLE handles[2] = { m_shared.stopEvent, m_shared.wakeEvent };
 
+        // Instance amorcée par le cache : le gain de départ n'est pas confirmé, lecture
+        // immédiate au lieu d'attendre une notification.
+        const ULONGLONG initialAt = t0 + (m_shared.seededFromCache.load() != 0 ? 0 : timings.initialWaitMs);
+        const ULONGLONG callbackAt = t0 + timings.callbackFallbackMs;
+        const ULONGLONG fallbackAt = t0 + timings.fallbackGainDelayMs;
+
         bool initialDone = false;
         bool callbackDone = false;
         bool fallbackDone = false;
@@ -176,24 +193,29 @@ public:
         for (;;)
         {
             const ULONGLONG now = GetTickCount64();
-            const ULONGLONG elapsed = now >= t0 ? now - t0 : 0;
 
             // 1-2. Pas de notification dans le délai initial : lecture directe.
-            if (!initialDone && elapsed >= timings.initialWaitMs)
+            if (!initialDone && now >= initialAt)
             {
                 initialDone = true;
                 if (m_shared.known.load() != 1) ReadAndPublish(VolumeSource::InitialRead);
             }
-            // 3. Toujours aucune notification : rappel de repli.
-            if (!callbackDone && elapsed >= timings.callbackFallbackMs)
+            // 3. Toujours aucune notification : rappel de repli, puis relecture, car un
+            // changement survenu avant l'enregistrement ne serait jamais signalé. Sans
+            // rappel, la lecture initiale est retentée si aucune valeur réelle n'est connue.
+            if (!callbackDone && now >= callbackAt)
             {
                 callbackDone = true;
-                if (m_shared.notificationsReceived.load() == 0) RegisterCallback();
+                const bool registered = m_shared.notificationsReceived.load() == 0 && RegisterCallback();
+                if (registered) ReadAndPublish(VolumeSource::Callback);
+                else if (m_shared.known.load() != 1) ReadAndPublish(VolumeSource::InitialRead);
             }
-            // 4. Aucune valeur du tout : gain de secours.
-            if (!fallbackDone && elapsed >= timings.fallbackGainDelayMs)
+            // 4. Aucune valeur réelle : dernier essai de lecture, puis gain de secours (aussi
+            // publié par le temporisateur de l'APO si ce fil est bloqué dans un appel).
+            if (!fallbackDone && now >= fallbackAt)
             {
                 fallbackDone = true;
+                if (m_shared.known.load() != 1) ReadAndPublish(VolumeSource::InitialRead);
                 m_shared.PublishFallbackIfNothing();
             }
             // Relecture demandée par une notification VOLUME (v1) ou par le rappel.
@@ -205,9 +227,9 @@ public:
 
             // Prochaine échéance.
             ULONGLONG next = ~0ull;
-            if (!initialDone) next = Min(next, t0 + timings.initialWaitMs);
-            if (!callbackDone) next = Min(next, t0 + timings.callbackFallbackMs);
-            if (!fallbackDone) next = Min(next, t0 + timings.fallbackGainDelayMs);
+            if (!initialDone) next = Min(next, initialAt);
+            if (!callbackDone) next = Min(next, callbackAt);
+            if (!fallbackDone) next = Min(next, fallbackAt);
             if (statusPending) next = Min(next, m_lastWriteTick + timings.statusMinIntervalMs);
 
             DWORD timeout = INFINITE;
@@ -227,6 +249,16 @@ public:
                 if (WaitForSingleObject(m_shared.stopEvent, 100) != WAIT_TIMEOUT) break;
             }
         }
+
+        // Arrêt (destruction de l'instance) : plus rien ne traite le son. Le fichier d'état
+        // reçoit une dernière écriture sans intervalle minimal, pour ne pas rester à locked=1
+        // ni perdre une écriture différée ; le cache reçoit un horodatage frais.
+        m_shared.locked.store(0);
+        if (m_ctx.endpointId[0] != L'\0' && m_shared.known.load() == 1)
+        {
+            GainCacheStore(m_ctx.endpointId, m_shared.targetGain.load());
+        }
+        UpdateStatusFile(GetTickCount64(), 0);
     }
 
     // Libère tous les objets COM (avant CoUninitialize).
@@ -301,6 +333,10 @@ private:
 
     void ReadAndPublish(VolumeSource source)
     {
+        // Relevé avant les appels : si une notification APO arrive pendant la lecture, sa
+        // valeur est plus récente et la nôtre n'est pas publiée. Les notifications VOLUME
+        // (v1) et le rappel redemandent de toute façon une lecture.
+        const uint32_t notificationsBefore = m_shared.notificationsReceived.load();
         if (!EnsureVolume()) return;
 
         float masterDb = 0.0f;
@@ -333,27 +369,30 @@ private:
             Fail(L"IAudioEndpointVolume::GetVolumeRange", hr);
             maxDb = NAN; // ComputeTargetGain prend alors 0 dB comme maximum
         }
+        if (m_shared.notificationsReceived.load() != notificationsBefore) return;
         m_shared.Publish(muted != FALSE, scalar, masterDb, maxDb, source);
     }
 
-    void RegisterCallback()
+    // Renvoie true si le rappel vient d'être enregistré.
+    bool RegisterCallback()
     {
-        if (m_callback || !EnsureVolume()) return;
+        if (m_callback || !EnsureVolume()) return false;
         VolumeCallback* callback = new (std::nothrow) VolumeCallback(&m_shared);
         if (!callback)
         {
             Fail(L"VolumeCallback", E_OUTOFMEMORY);
-            return;
+            return false;
         }
         const HRESULT hr = m_volume->RegisterControlChangeNotify(callback);
         if (FAILED(hr))
         {
             Fail(L"IAudioEndpointVolume::RegisterControlChangeNotify", hr);
             callback->Release();
-            return;
+            return false;
         }
         m_callback = callback;
         m_shared.callbackRegistered.store(1);
+        return true;
     }
 
     // Mémorise le dernier gain réel de la sortie pour les instances suivantes.
@@ -380,13 +419,14 @@ private:
             wchar_t programData[MAX_PATH] = {};
             len = GetEnvironmentVariableW(L"ProgramData", programData, MAX_PATH);
             if (len == 0 || len >= MAX_PATH) wcscpy_s(programData, L"C:\\ProgramData");
-            if (swprintf_s(dir, L"%s\\%s", programData, kStatusSubDir) < 0) return;
+            // _TRUNCATE : un chemin trop long désactive le fichier au lieu de terminer le processus.
+            if (_snwprintf_s(dir, _TRUNCATE, L"%s\\%s", programData, kStatusSubDir) < 0) return;
         }
         size_t dirLen = wcsnlen(dir, MAX_PATH);
         while (dirLen > 0 && (dir[dirLen - 1] == L'\\' || dir[dirLen - 1] == L'/')) dir[--dirLen] = L'\0';
 
-        if (swprintf_s(m_statusPath, L"%s\\%s.txt", dir, m_ctx.endpointGuid) < 0 ||
-            swprintf_s(m_statusTmpPath, L"%s\\%s.tmp", dir, m_ctx.endpointGuid) < 0)
+        if (_snwprintf_s(m_statusPath, _TRUNCATE, L"%s\\%s.txt", dir, m_ctx.endpointGuid) < 0 ||
+            _snwprintf_s(m_statusTmpPath, _TRUNCATE, L"%s\\%s.tmp", dir, m_ctx.endpointGuid) < 0)
         {
             m_statusPath[0] = L'\0';
             m_statusTmpPath[0] = L'\0';
@@ -412,7 +452,7 @@ private:
         char gainDb[32];
         FormatFloat(gain > 0.0f ? 20.0f * log10f(gain) : -INFINITY, 1, gainDb, sizeof(gainDb));
 
-        const int written = sprintf_s(body, size,
+        const int written = _snprintf_s(body, size, _TRUNCATE,
             "format=1\r\n"
             "pid=%lu\r\n"
             "loadedUtc=%s\r\n"
@@ -455,7 +495,7 @@ private:
         char updated[32];
         FormatUtc(nowUtc, updated, sizeof(updated));
         char content[kBodyChars + 64];
-        const int length = sprintf_s(content, "%supdatedUtc=%s\r\n", body, updated);
+        const int length = _snprintf_s(content, _TRUNCATE, "%supdatedUtc=%s\r\n", body, updated);
 
         // Mémorisé même en cas d'échec : on ne réessaie qu'au prochain changement.
         strcpy_s(m_lastBody, body);

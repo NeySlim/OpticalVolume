@@ -258,6 +258,8 @@ STDMETHODIMP FakeMMDevice::Activate(REFIID iid, DWORD, PROPVARIANT*, void** ppIn
     ++m_activateCalls;
     if (!ppInterface) return E_POINTER;
     *ppInterface = nullptr;
+    HANDLE gate = m_activateGate.load();
+    if (gate) WaitForSingleObject(gate, INFINITE);
     HRESULT hr = m_activateHr.load();
     if (FAILED(hr)) return hr;
     if (iid == __uuidof(IAudioEndpointVolume) && m_volume) {

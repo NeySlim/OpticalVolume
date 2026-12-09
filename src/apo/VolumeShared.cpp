@@ -40,7 +40,8 @@ const char* VolumeSourceName(VolumeSource source)
 // Délais
 
 namespace {
-Timings g_timings = { kInitialWaitMs, kCallbackFallbackMs, kFallbackGainDelayMs, kStatusMinIntervalMs };
+Timings g_timings = { kInitialWaitMs, kCallbackFallbackMs, kFallbackGainDelayMs, kStatusMinIntervalMs,
+                      kCacheMaxAgeMs };
 }
 
 void InitTimingsFromEnvironment()
@@ -54,6 +55,7 @@ void InitTimingsFromEnvironment()
         g_timings.callbackFallbackMs = kCallbackFallbackMs / 10;
         g_timings.fallbackGainDelayMs = kFallbackGainDelayMs / 10;
         g_timings.statusMinIntervalMs = kStatusMinIntervalMs / 10;
+        g_timings.cacheMaxAgeMs = kCacheMaxAgeMs / 10;
     }
 }
 
@@ -64,9 +66,10 @@ const Timings& GetTimings()
 
 void LogError(const wchar_t* context, HRESULT hr)
 {
+    // _TRUNCATE : un texte trop long est tronqué au lieu de terminer le processus.
     wchar_t text[256];
-    if (swprintf_s(text, L"[OpticalVolume] %s : 0x%08X\n", context ? context : L"?",
-                   static_cast<unsigned int>(hr)) > 0)
+    if (_snwprintf_s(text, _TRUNCATE, L"[OpticalVolume] %s : 0x%08X\n", context ? context : L"?",
+                     static_cast<unsigned int>(hr)) > 0)
     {
         OutputDebugStringW(text);
     }
@@ -151,11 +154,18 @@ void VolumeShared::PublishZero(bool isMuted, float scalarValue, VolumeSource fro
 
 void VolumeShared::PublishFallbackIfNothing()
 {
-    if (seededFromCache.load() != 0) return; // un gain réel antérieur est déjà appliqué
+    // Gain amorcé par le cache mais jamais confirmé : on le plafonne au gain de secours,
+    // pour ne pas garder indéfiniment un gain fort peut-être périmé.
+    float gain = powf(10.0f, kFallbackGainDb / 20.0f);
+    if (seededFromCache.load() != 0)
+    {
+        const float seed = m_seedGain.load();
+        if (seed < gain) gain = seed;
+    }
     uint32_t expected = 0;
     if (!known.compare_exchange_strong(expected, 2)) return;
     source.store(static_cast<uint32_t>(VolumeSource::Fallback));
-    targetGain.store(powf(10.0f, kFallbackGainDb / 20.0f));
+    targetGain.store(gain);
     // Une vraie valeur est arrivée pendant ce temps : elle doit l'emporter.
     if (known.load() == 1)
     {
@@ -168,6 +178,7 @@ void VolumeShared::SeedFromCache(float gain)
     if (known.load() != 0) return;
     if (!(gain >= 0.0f)) gain = 0.0f;
     if (gain > 1.0f) gain = 1.0f;
+    m_seedGain.store(gain);
     targetGain.store(gain);
     seededFromCache.store(1);
 }
@@ -205,6 +216,7 @@ struct CacheEntry
 {
     wchar_t id[kCacheIdChars];
     float gain;
+    ULONGLONG storedTick; // GetTickCount64 de la dernière écriture
     bool used;
 };
 
@@ -219,17 +231,22 @@ bool IdFits(const wchar_t* id)
 
 } // namespace
 
-bool GainCacheLookup(const wchar_t* endpointId, float* gain)
+bool GainCacheLookup(const wchar_t* endpointId, float* gain, DWORD maxAgeMs)
 {
     if (!IdFits(endpointId) || !gain) return false;
     bool found = false;
+    const ULONGLONG now = GetTickCount64();
     AcquireSRWLockShared(&g_cacheLock);
     for (const CacheEntry& entry : g_cache)
     {
         if (entry.used && _wcsicmp(entry.id, endpointId) == 0)
         {
-            *gain = entry.gain;
-            found = true;
+            // Entrée trop ancienne : le volume a pu changer sans qu'aucune instance le voie.
+            if (now >= entry.storedTick && now - entry.storedTick <= maxAgeMs)
+            {
+                *gain = entry.gain;
+                found = true;
+            }
             break;
         }
     }
@@ -269,6 +286,7 @@ void GainCacheStore(const wchar_t* endpointId, float gain)
     }
     wcscpy_s(slot->id, endpointId);
     slot->gain = gain;
+    slot->storedTick = GetTickCount64();
     slot->used = true;
     ReleaseSRWLockExclusive(&g_cacheLock);
 }

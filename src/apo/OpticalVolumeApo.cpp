@@ -103,6 +103,7 @@ OpticalVolumeApo::OpticalVolumeApo()
 OpticalVolumeApo::~OpticalVolumeApo()
 {
     // Aucun appel MMDevAPI ici (section 5.4) : seulement l'arrêt du fil et des Release.
+    StopFallbackTimer();
     StopWorker();
     if (m_endpoint)
     {
@@ -148,6 +149,48 @@ void OpticalVolumeApo::StopWorker()
     }
     CloseHandle(m_workerThread);
     m_workerThread = nullptr;
+}
+
+namespace {
+
+// Rappel du temporisateur de repli : écritures atomiques seulement, jamais bloquant.
+void CALLBACK FallbackTimerProc(PTP_CALLBACK_INSTANCE instance, PVOID context, PTP_TIMER timer)
+{
+    UNREFERENCED_PARAMETER(instance);
+    UNREFERENCED_PARAMETER(timer);
+    static_cast<VolumeShared*>(context)->PublishFallbackIfNothing();
+}
+
+} // namespace
+
+// Arme le gain de secours à FALLBACK_GAIN_DELAY_MS du verrouillage, indépendamment du fil
+// de travail. En cas d'échec, le fil de travail publie encore le repli à la même échéance.
+void OpticalVolumeApo::StartFallbackTimer()
+{
+    // m_shared vit jusqu'à la fin du destructeur, qui attend les rappels en cours :
+    // aucune référence supplémentaire n'est nécessaire.
+    m_fallbackTimer = CreateThreadpoolTimer(FallbackTimerProc, m_shared, nullptr);
+    if (!m_fallbackTimer)
+    {
+        LogError(L"CreateThreadpoolTimer", HRESULT_FROM_WIN32(GetLastError()));
+        return;
+    }
+    ULARGE_INTEGER due;
+    due.QuadPart = static_cast<ULONGLONG>(-static_cast<LONGLONG>(GetTimings().fallbackGainDelayMs) * 10000LL);
+    FILETIME dueTime;
+    dueTime.dwLowDateTime = due.LowPart;
+    dueTime.dwHighDateTime = due.HighPart;
+    SetThreadpoolTimer(m_fallbackTimer, &dueTime, 0, 0); // délai relatif, tir unique
+}
+
+void OpticalVolumeApo::StopFallbackTimer()
+{
+    if (!m_fallbackTimer) return;
+    SetThreadpoolTimer(m_fallbackTimer, nullptr, 0, 0);
+    // Attente bornée en pratique : le rappel ne fait que des écritures atomiques.
+    WaitForThreadpoolTimerCallbacks(m_fallbackTimer, TRUE);
+    CloseThreadpoolTimer(m_fallbackTimer);
+    m_fallbackTimer = nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -262,8 +305,9 @@ void OpticalVolumeApo::SetEndpoint(IMMDevice* device, const wchar_t* id)
 void OpticalVolumeApo::SetEndpointFromGuid(const wchar_t* guid)
 {
     // Pas d'IMMDevice : le fil de travail l'obtiendra par IMMDeviceEnumerator::GetDevice.
+    // _TRUNCATE : une valeur trop longue est refusée (-1) au lieu de terminer audiodg.
     wchar_t id[kIdChars];
-    if (!guid || swprintf_s(id, L"{0.0.0.00000000}.%s", guid) < 0) return;
+    if (!guid || _snwprintf_s(id, _TRUNCATE, L"{0.0.0.00000000}.%s", guid) < 0) return;
     SetEndpoint(nullptr, id);
 }
 
@@ -558,9 +602,11 @@ STDMETHODIMP OpticalVolumeApo::LockForProcess(UINT32 u32NumInputConnections,
         if (!m_everLocked)
         {
             m_everLocked = true;
-            // Jamais de démarrage à plein volume : silence, ou dernier gain connu de la sortie.
+            // Jamais de démarrage à plein volume : silence, ou dernier gain connu de la sortie
+            // s'il est récent (reconstruction du graphe) ; sinon le volume a pu changer.
             float cached = 0.0f;
-            if (!m_discoveryOnly && GainCacheLookup(m_endpointId, &cached)) m_shared->SeedFromCache(cached);
+            if (!m_discoveryOnly && GainCacheLookup(m_endpointId, &cached, GetTimings().cacheMaxAgeMs))
+                m_shared->SeedFromCache(cached);
             m_gain = m_shared->seededFromCache.load() != 0 ? ClampGain(m_shared->targetGain.load()) : 0.0f;
 
             if (!m_discoveryOnly && !m_workerStarted)
@@ -582,7 +628,17 @@ STDMETHODIMP OpticalVolumeApo::LockForProcess(UINT32 u32NumInputConnections,
                     LogError(L"démarrage du fil de travail", hrWorker);
                     m_shared->PublishFallbackIfNothing();
                 }
+                else
+                {
+                    StartFallbackTimer();
+                }
             }
+        }
+        else if (m_workerThread)
+        {
+            // Nouveau verrouillage de la même instance : Windows ne livre pas de notification
+            // à une instance déverrouillée, le volume a pu changer entre-temps. Relecture.
+            m_shared->RequestRead(VolumeSource::InitialRead);
         }
         // Une rampe interrompue reprend du gain courant vers la cible au prochain APOProcess.
         m_rampTarget = m_gain;
@@ -612,6 +668,10 @@ STDMETHODIMP OpticalVolumeApo::UnlockForProcess()
     {
         m_locked.store(false, std::memory_order_release);
         m_shared->locked.store(0);
+        // Rafraîchit l'horodatage du cache : une instance créée juste après (reconstruction
+        // du graphe) repart de ce gain. Seulement une valeur réelle, jamais le repli.
+        if (!m_discoveryOnly && m_shared->known.load() == 1)
+            GainCacheStore(m_endpointId, ClampGain(m_shared->targetGain.load()));
         m_shared->Wake();
     }
     ReleaseSRWLockExclusive(&m_lock);
@@ -716,25 +776,24 @@ void STDMETHODCALLTYPE OpticalVolumeApo::HandleNotification(APO_NOTIFICATION* ap
     if (!ExtractVolumeNotification(apoNotification, &n)) return;
     if (!IsOurEndpoint(n.endpoint)) return;
 
+    // Compteur incrémenté avant la publication : une lecture du fil de travail en cours
+    // le voit changer et renonce à publier une valeur plus ancienne (VolumeWorker).
+    m_shared->notificationsReceived.fetch_add(1);
     if (n.type == APO_NOTIFICATION_TYPE_ENDPOINT_VOLUME2)
     {
         m_shared->Publish(n.muted, n.scalar, n.masterDb, n.maxDb, VolumeSource::Notification2);
-        m_shared->notificationsReceived.fetch_add(1);
         m_shared->Wake(); // cache et fichier d'état
     }
     else
     {
-        // ENDPOINT_VOLUME ne donne pas les dB : silence immédiat si besoin, puis relecture.
-        m_shared->notificationsReceived.fetch_add(1);
+        // ENDPOINT_VOLUME ne donne pas les dB : silence immédiat si besoin, puis relecture
+        // dans tous les cas (comme le rappel de repli), pour qu'une lecture commencée avant
+        // la sourdine ne laisse pas le dernier mot à une valeur périmée.
         if (n.muted || !(n.scalar >= kScalarZero))
         {
             m_shared->PublishZero(n.muted, n.scalar, VolumeSource::Notification1);
-            m_shared->Wake(); // cache et fichier d'état
         }
-        else
-        {
-            m_shared->RequestRead(VolumeSource::Notification1);
-        }
+        m_shared->RequestRead(VolumeSource::Notification1);
     }
 }
 

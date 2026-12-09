@@ -1,4 +1,5 @@
-// Cas de test T01 à T26 (section 13.2 du document de conception).
+// Cas de test T01 à T26 (section 13.2 du document de conception), puis T27 à T32 :
+// non-régression des défauts relevés à la relecture du module.
 // Oracle indépendant : les attendus viennent du document (sections 5, 6 et 12),
 // pas du code de la DLL.
 #include "Fakes.h"
@@ -1981,6 +1982,300 @@ void T26(TestContext& t)
            best > 50.0 ? " : AU-DESSUS DE LA LIMITE" : "");
 }
 
+// ===========================================================================
+// Tests de non-régression ajoutés après relecture (T27 à T32)
+// ===========================================================================
+
+// Valeur d'une clé du fichier d'état ("" si absente).
+std::string StatusValue(const std::string& content, const char* key)
+{
+    std::istringstream ss(content);
+    std::string line;
+    const std::string prefix = std::string(key) + "=";
+    while (std::getline(ss, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.compare(0, prefix.size(), prefix) == 0) return line.substr(prefix.size());
+    }
+    return std::string();
+}
+
+std::wstring StatusPathFor(unsigned n)
+{
+    std::wstring id = EndpointId(n);
+    std::wstring guid = id.substr(id.rfind(L'{'));
+    for (auto& c : guid) c = static_cast<wchar_t>(towlower(c));
+    return g_dll.statusDir + L"\\" + guid + L".txt";
+}
+
+// Instance verrouillée qui reçoit une notification VOLUME2, puis est entièrement libérée
+// (déverrouillage puis destruction) : le cache de processus garde son gain.
+bool RunAndReleaseInstance(TestContext& t, Endpoint& e, float masterDb, float scalar)
+{
+    Apo a;
+    if (!CreateApo(t, a)) return false;
+    if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return false;
+    Processor p(a, 2, 48000, 480);
+    if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return false;
+    auto n = VolumeNotification::MakeV2(e.device.Get(), false, scalar, masterDb, 0.0f);
+    Notify(t, a, n);
+    return p.Settle(t, DbGain(masterDb), "première instance");
+}
+
+// T27 Cache de gain : entrée récente utilisée, entrée périmée ignorée, gain amorcé
+// jamais confirmé plafonné au gain de secours.
+void T27(TestContext& t)
+{
+    const DWORD maxAge = ov::kCacheMaxAgeMs / 10; // délais rapides du banc
+
+    // 1. Reconstruction immédiate : départ direct au gain mémorisé (-6 dB).
+    {
+        Endpoint e = MakeEndpoint(EndpointId(0x2701), true);
+        e.volume->Set(-6.0f, 0.6f, false);
+        if (!RunAndReleaseInstance(t, e, -6.0f, 0.6f)) return;
+        Apo b;
+        if (!CreateApo(t, b)) return;
+        if (!ExpectHr(t, "Initialize (2e instance)", S_OK, InitV3(b, e.collection.Get()))) return;
+        Processor p(b, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess (2e instance)", S_OK, p.Lock())) return;
+        if (!p.RunConst(t, 480)) return;
+        if (!p.AllConst(480, DbGain(-6.0f)))
+            t.Fail("cache récent : premier tampon attendu à %.6f, obtenu %.6f", DbGain(-6.0f), p.out[0]);
+    }
+
+    // 2. Entrée plus vieille que l'âge maximal, volume baissé entre-temps : silence au départ.
+    {
+        Endpoint e = MakeEndpoint(EndpointId(0x2702), true);
+        e.volume->Set(0.0f, 1.0f, false);
+        if (!RunAndReleaseInstance(t, e, 0.0f, 1.0f)) return;
+        Sleep(maxAge * 2);
+        e.volume->Set(-30.0f, 0.05f, false);
+        Apo b;
+        if (!CreateApo(t, b)) return;
+        if (!ExpectHr(t, "Initialize (2e instance)", S_OK, InitV3(b, e.collection.Get()))) return;
+        Processor p(b, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess (2e instance)", S_OK, p.Lock())) return;
+        if (!p.RunConst(t, 480)) return;
+        if (!p.AllConst(480, 0.0f)) {
+            t.Fail("cache périmé : premier tampon attendu silencieux, obtenu %.6f", p.out[0]);
+            return;
+        }
+        double el = 0;
+        float last = 0;
+        if (!p.WaitFor(t, DbGain(-30.0f), 1000, &el, &last))
+            t.Fail("cache périmé : -30 dB attendu (%.6f), obtenu %.6f après %.0f ms", DbGain(-30.0f), last, el);
+    }
+
+    // 3. Gain amorcé (0 dB) jamais confirmé (ni notification ni IAudioEndpointVolume) :
+    //    ramené au gain de secours à l'échéance.
+    {
+        Endpoint e = MakeEndpoint(EndpointId(0x2703), false);
+        if (!RunAndReleaseInstance(t, e, 0.0f, 1.0f)) return;
+        Apo b;
+        if (!CreateApo(t, b)) return;
+        if (!ExpectHr(t, "Initialize (2e instance)", S_OK, InitV3(b, e.collection.Get()))) return;
+        Processor p(b, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess (2e instance)", S_OK, p.Lock())) return;
+        const float g = DbGain(ov::kFallbackGainDb);
+        double el = 0;
+        float last = 0;
+        if (!p.WaitFor(t, g, 3000, &el, &last))
+            t.Fail("gain amorcé non confirmé : attendu %.6f (-30 dB), obtenu %.6f après %.0f ms", g, last, el);
+    }
+}
+
+// T28 Mode de repli : relecture après l'enregistrement du rappel, nouvel essai de la
+// lecture initiale en échec.
+void T28(TestContext& t)
+{
+    // 1. Changement entre la lecture initiale et l'enregistrement du rappel.
+    {
+        Endpoint e = MakeEndpoint(EndpointId(0x2801), true);
+        e.volume->Set(-10.0f, 0.4f, false);
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+        Processor p(a, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        double el = 0;
+        float last = 0;
+        if (!p.WaitFor(t, DbGain(-10.0f), 1000, &el, &last)) {
+            t.Fail("lecture initiale : attendu %.6f, obtenu %.6f", DbGain(-10.0f), last);
+            return;
+        }
+        if (e.volume->RegisterCalls() != 0) t.Info("rappel déjà enregistré : scénario non couvert");
+        e.volume->Set(-30.0f, 0.05f, false); // aucun OnNotify : changement non signalé
+        if (!p.WaitFor(t, DbGain(-30.0f), 2000, &el, &last))
+            t.Fail("après enregistrement du rappel : attendu %.6f, obtenu %.6f", DbGain(-30.0f), last);
+    }
+
+    // 2. Activate en échec à la lecture initiale, puis disponible : valeur réelle, pas le repli.
+    {
+        Endpoint e = MakeEndpoint(EndpointId(0x2802), false);
+        e.volume->Set(-12.0f, 0.5f, false);
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+        Processor p(a, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        double t0 = NowMs();
+        while (e.device->ActivateCalls() == 0 && NowMs() - t0 < 1000) {
+            p.RunConst(t, 480);
+            Sleep(2);
+        }
+        if (e.device->ActivateCalls() == 0) {
+            t.Fail("Activate jamais appelé");
+            return;
+        }
+        e.device->SetActivateResult(S_OK);
+        double el = 0;
+        float last = 0;
+        if (!p.WaitFor(t, DbGain(-12.0f), 2000, &el, &last))
+            t.Fail("lecture retentée : attendu %.6f, obtenu %.6f après %.0f ms", DbGain(-12.0f), last, el);
+    }
+}
+
+// T29 Nouveau verrouillage de la même instance : le volume est relu.
+void T29(TestContext& t)
+{
+    Endpoint e = MakeEndpoint(EndpointId(0x2901), true);
+    e.volume->Set(0.0f, 1.0f, false);
+    Apo a;
+    if (!CreateApo(t, a)) return;
+    if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+    Processor p(a, 2, 48000, 480);
+    if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+    auto n = VolumeNotification::MakeV2(e.device.Get(), false, 1.0f, 0.0f, 0.0f);
+    Notify(t, a, n);
+    if (!p.Settle(t, 1.0f, "avant déverrouillage")) return;
+
+    if (!ExpectHr(t, "UnlockForProcess", S_OK, p.Unlock())) return;
+    e.volume->Set(-20.0f, 0.1f, false); // aucune notification vers une instance déverrouillée
+    if (!ExpectHr(t, "LockForProcess (2e)", S_OK, p.Lock())) return;
+    double el = 0;
+    float last = 0;
+    if (!p.WaitFor(t, DbGain(-20.0f), 1000, &el, &last))
+        t.Fail("après reverrouillage : attendu %.6f, obtenu %.6f après %.0f ms", DbGain(-20.0f), last, el);
+    else
+        t.Info("volume relu %.1f ms après le reverrouillage", el);
+}
+
+// T30 Valeur extrême mais finie dans une notification : le fichier d'état est écrit sans
+// arrêter le processus.
+void T30(TestContext& t)
+{
+    const std::wstring path = StatusPathFor(0x3001);
+    DeleteFileW(path.c_str());
+    Endpoint e = MakeEndpoint(EndpointId(0x3001), false);
+    Apo a;
+    if (!CreateApo(t, a)) return;
+    if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+    Processor p(a, 2, 48000, 480);
+    if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+    auto n = VolumeNotification::MakeV2(e.device.Get(), false, 0.5f, -std::numeric_limits<float>::max(),
+                                             std::numeric_limits<float>::max());
+    Notify(t, a, n);
+    if (!p.Settle(t, 0.0f, "dB extrêmes")) return;
+
+    std::string content;
+    double t0 = NowMs();
+    while (NowMs() - t0 < 3000) {
+        if (ReadStatusFile(path, content) && StatusValue(content, "volumeSource") == "notification2") break;
+        p.RunConst(t, 480);
+        Sleep(20);
+    }
+    if (StatusValue(content, "volumeSource") != "notification2") {
+        t.Fail("fichier d'état sans volumeSource=notification2 après 3 s");
+        return;
+    }
+    if (StatusValue(content, "masterDb") != "-inf") t.Fail("masterDb=%s, attendu -inf", StatusValue(content, "masterDb").c_str());
+    if (StatusValue(content, "maxDb") != "inf") t.Fail("maxDb=%s, attendu inf", StatusValue(content, "maxDb").c_str());
+}
+
+// T31 Fichier d'état à l'arrêt : dernière valeur écrite et locked=0, même si l'arrêt suit
+// de près un changement (écriture différée par l'intervalle minimal).
+void T31(TestContext& t)
+{
+    const std::wstring path = StatusPathFor(0x3101);
+    DeleteFileW(path.c_str());
+    Endpoint e = MakeEndpoint(EndpointId(0x3101), false);
+    {
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+        Processor p(a, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        auto n1 = VolumeNotification::MakeV2(e.device.Get(), false, 0.2f, -20.0f, 0.0f);
+        Notify(t, a, n1);
+        std::string content;
+        double t0 = NowMs();
+        while (NowMs() - t0 < 3000) {
+            if (ReadStatusFile(path, content) && StatusValue(content, "masterDb") == "-20.0") break;
+            Sleep(5);
+        }
+        if (StatusValue(content, "masterDb") != "-20.0") {
+            t.Fail("première écriture (-20 dB) absente après 3 s");
+            return;
+        }
+        // Changement aussitôt suivi de la libération : l'écriture est encore différée.
+        auto n2 = VolumeNotification::MakeV2(e.device.Get(), false, 0.4f, -10.0f, 0.0f);
+        Notify(t, a, n2);
+    } // UnlockForProcess puis destruction de l'instance
+
+    std::string content;
+    double t0 = NowMs();
+    while (NowMs() - t0 < 3000) {
+        if (ReadStatusFile(path, content) && StatusValue(content, "locked") == "0") break;
+        Sleep(10);
+    }
+    if (StatusValue(content, "locked") != "0") t.Fail("locked=%s après destruction, attendu 0", StatusValue(content, "locked").c_str());
+    if (StatusValue(content, "masterDb") != "-10.0")
+        t.Fail("masterDb=%s après destruction, attendu -10.0 (dernière valeur)", StatusValue(content, "masterDb").c_str());
+}
+
+// T32 Gain de secours publié même si le fil de travail reste bloqué dans un appel système.
+void T32(TestContext& t)
+{
+    HANDLE gate = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!gate) {
+        t.Fail("CreateEvent");
+        return;
+    }
+    {
+        Endpoint e = MakeEndpoint(EndpointId(0x3201), true);
+        e.device->SetActivateGate(gate);
+        Apo a;
+        if (!CreateApo(t, a)) {
+            SetEvent(gate);
+            CloseHandle(gate);
+            return;
+        }
+        Processor p(a, 2, 48000, 480);
+        // Débloque le faux Activate avant la libération de l'instance.
+        struct Release {
+            FakeMMDevice* d;
+            HANDLE h;
+            ~Release()
+            {
+                d->SetActivateGate(nullptr);
+                SetEvent(h);
+            }
+        } release{ e.device.Get(), gate };
+        if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        const float g = DbGain(ov::kFallbackGainDb);
+        double el = 0;
+        float last = 0;
+        if (!p.WaitFor(t, g, 3000, &el, &last)) {
+            t.Fail("fil bloqué : attendu %.6f (-30 dB), obtenu %.6f après %.0f ms", g, last, el);
+        } else {
+            if (e.device->ActivateCalls() == 0) t.Info("Activate pas encore appelé : scénario non couvert");
+            t.Info("gain de secours atteint %.0f ms après le verrouillage, fil bloqué", el);
+            if (el < 200) t.Fail("gain de secours publié trop tôt (%.0f ms, attendu ~300 ms)", el);
+        }
+    }
+    CloseHandle(gate);
+}
+
 const TestEntry kTests[] = {
     { "T01", "Chargement, fabrique, création, QueryInterface", T01 },
     { "T02", "GetRegistrationProperties", T02 },
@@ -2008,6 +2303,12 @@ const TestEntry kTests[] = {
     { "T24", "Notifications concurrentes", T24 },
     { "T25", "Déchargement", T25 },
     { "T26", "Performance (informatif)", T26 },
+    { "T27", "Cache de gain : âge maximal et repli", T27 },
+    { "T28", "Relecture après rappel de repli", T28 },
+    { "T29", "Reverrouillage de la même instance", T29 },
+    { "T30", "Valeur extrême dans le fichier d'état", T30 },
+    { "T31", "Fichier d'état à l'arrêt", T31 },
+    { "T32", "Gain de secours, fil bloqué", T32 },
 };
 
 } // namespace

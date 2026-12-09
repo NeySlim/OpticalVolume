@@ -17,6 +17,7 @@ inline constexpr DWORD  kCallbackFallbackMs    = 2000;
 inline constexpr DWORD  kFallbackGainDelayMs   = 3000;
 inline constexpr DWORD  kWorkerStopTimeoutMs   = 2000;
 inline constexpr DWORD  kStatusMinIntervalMs   = 1000;
+inline constexpr DWORD  kCacheMaxAgeMs         = 2000; // âge maximal d'une entrée du cache de gain
 inline constexpr wchar_t kStatusDirEnv[]       = L"OPTICALVOLUME_STATUS_DIR";
 inline constexpr wchar_t kFastTimersEnv[]      = L"OPTICALVOLUME_FAST_TIMERS"; // "1" : délais divisés par 10
 inline constexpr wchar_t kStatusSubDir[]       = L"OpticalVolume\\Etat";       // sous %ProgramData%
