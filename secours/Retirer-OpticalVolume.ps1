@@ -3,13 +3,18 @@
     Retire OpticalVolume de toutes les sorties audio, sans l'appli ni la DLL (script de secours).
 
 .DESCRIPTION
+    Compatible avec la v1 et la v2 (DESIGN-V2 § 3.3.1, 3.5 et 11.2).
+    0. Supprime la tâche planifiée \OpticalVolume\Suivi (v2), qui remettrait sinon OpticalVolume
+       en place dès le redémarrage du son.
     1. Pour chaque sortie audio : si l'emplacement « effet de sortie » contient OpticalVolume,
        restaure les valeurs d'origine sauvegardées à l'installation (ou supprime seulement
        cette valeur s'il n'y a pas de sauvegarde), puis retire OpticalVolume de toute autre
        valeur d'effet.
     2. Redémarre le service audio Windows (Audiosrv).
-    3. Supprime l'enregistrement COM du module et la clé HKLM\SOFTWARE\OpticalVolume.
-    Les fichiers ne sont pas supprimés (inutile pour rétablir le son).
+    3. Supprime l'enregistrement COM du module et la clé HKLM\SOFTWARE\OpticalVolume (avec,
+       en v2, Endpoints, Settings, Pending, ModulePath, TraceLevel, FollowEnabled, Conserve).
+    Les fichiers ne sont pas supprimés (inutile pour rétablir le son), ni ceux du dossier
+    d'installation, ni %ProgramData%\OpticalVolume\Conserve.
 
     Premiers secours sans droits administrateur : Paramètres > Système > Son > la sortie >
     Améliorations audio > Désactivé.
@@ -18,12 +23,17 @@
     Travaille sous HKCU:\Software\OpticalVolumeSimulation\HKLM\... (arbre de test de
     « OpticalVolume.exe /simulate »), sans élévation et sans toucher au service audio.
 
+.PARAMETER SimulationFolder
+    Avec -Simulation : dossier de simulation du moteur (« /simulate <dossier> »). La tâche
+    planifiée simulée <dossier>\TachePlanifiee\Suivi.xml y est supprimée.
+
 .PARAMETER Pause
     Attend Entrée avant de fermer la fenêtre (utilisé par Retirer-OpticalVolume.cmd).
 #>
 [CmdletBinding()]
 param(
     [switch]$Simulation,
+    [string]$SimulationFolder,
     [switch]$Pause
 )
 
@@ -45,6 +55,7 @@ $ComKeys         = @(
 )
 $SimulationRoot  = 'Software\OpticalVolumeSimulation\HKLM'
 $ServiceName     = 'Audiosrv'
+$FollowTask      = '\OpticalVolume\Suivi'
 
 function Wait-Enter {
     if ($Pause) { [void](Read-Host 'Appuyez sur Entrée pour fermer') }
@@ -128,6 +139,44 @@ function Test-ContainsOurs($Data) {
 
 $actions = 0
 $errors  = 0
+
+# --- 0. Tâche planifiée de remise en place automatique (v2) ---------------------------------
+Write-Host 'Étape 0 : suppression de la tâche planifiée de remise en place automatique…'
+if ($Simulation) {
+    $simTask = $null
+    if ($SimulationFolder) { $simTask = Join-Path $SimulationFolder 'TachePlanifiee\Suivi.xml' }
+    if ($simTask -and (Test-Path -LiteralPath $simTask)) {
+        Remove-Item -LiteralPath $simTask -Force
+        Write-Host ('  Simulation : ' + $simTask + ' supprimé.')
+        $actions++
+    } else {
+        Write-Host '  Simulation : aucune tâche simulée.'
+    }
+} else {
+    $schtasks = Join-Path $env:SystemRoot 'System32\schtasks.exe'
+    # PowerShell 5.1 : la sortie d'erreur d'un outil natif ne doit pas devenir une exception.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $schtasks /Query /TN $FollowTask 2>&1 | Out-Null
+    $queryCode = $LASTEXITCODE
+    $deleteCode = 0
+    if ($queryCode -eq 0) {
+        & $schtasks /Delete /TN $FollowTask /F 2>&1 | Out-Null
+        $deleteCode = $LASTEXITCODE
+    }
+    $ErrorActionPreference = $previousPreference
+    if ($queryCode -eq 0) {
+        if ($deleteCode -eq 0) {
+            Write-Host ('  Tâche ' + $FollowTask + ' supprimée.')
+            $actions++
+        } else {
+            # Sans gravité pour le son : la tâche ne fait rien une fois le module désenregistré.
+            Write-Host ('  ÉCHEC de la suppression de ' + $FollowTask + ' (code ' + $deleteCode + ').') -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host '  Aucune tâche planifiée.'
+    }
+}
 
 # --- 1. Sorties audio -----------------------------------------------------------------------
 Write-Host 'Étape 1 : recherche d''OpticalVolume sur les sorties audio…'
@@ -261,7 +310,7 @@ if ($errors -gt 0) {
 # --- Résumé -----------------------------------------------------------------------------------
 Write-Host ''
 if ($errors -eq 0) {
-    Write-Host ('Terminé : ' + $actions + ' modification(s). Les fichiers de C:\Program Files\OpticalVolume sont conservés.') -ForegroundColor Green
+    Write-Host ('Terminé : ' + $actions + ' modification(s). Les fichiers de C:\Program Files\OpticalVolume et de C:\ProgramData\OpticalVolume sont conservés.') -ForegroundColor Green
     $code = 0
 } else {
     Write-Host ('Terminé avec ' + $errors + ' erreur(s) et ' + $actions + ' modification(s).') -ForegroundColor Red

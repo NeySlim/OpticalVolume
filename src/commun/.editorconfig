@@ -1,0 +1,6 @@
+# src/commun est écrit en C# 5 (csc de .NET Framework 4.8, pour le moteur) et compilé aussi
+# par le SDK .NET 10 dans l'appli, où Nullable est activé. C# 5 ne connaît ni « string? » ni
+# « #nullable disable » : ces fichiers sont donc déclarés « générés » pour Roslyn, ce qui y
+# désactive le contexte nullable (types « oblivious ») sans toucher au reste de l'appli.
+[*.cs]
+generated_code = true

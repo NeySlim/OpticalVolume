@@ -1,6 +1,7 @@
 // Cas de test T01 à T26 (section 13.2 du document de conception), puis T27 à T32 :
 // non-régression des défauts relevés à la relecture du module ; T33 et T34 (révision 3) :
-// structure d'initialisation agrandie et journal de diagnostic.
+// structure d'initialisation agrandie et journal de diagnostic. T36 à T38 (v2, DESIGN-V2
+// § 8.1 et § 11.1) : TraceLevel, modulePath/moduleVersion, plafond de volume par sortie.
 // Oracle indépendant : les attendus viennent du document (sections 5, 6 et 12),
 // pas du code de la DLL.
 #include "Fakes.h"
@@ -2385,6 +2386,8 @@ void T33(TestContext& t)
 
 // Copie de la DLL chargée avec le journal actif : module distinct, donc variables globales
 // et lecture d'OPTICALVOLUME_TRACE propres ; la DLL testée par les autres cas n'est pas touchée.
+// La copie lit TraceLevel sous la clé produit simulée du banc (OPTICALVOLUME_REGKEY), sans
+// TraceLevel : seule la variable décide dans T34.
 struct TracedDll {
     std::wstring path;
     HMODULE module = nullptr;
@@ -2400,7 +2403,8 @@ bool LoadTracedCopy(TestContext& t, const wchar_t* name, const wchar_t* traceVal
         t.Fail("copie de la DLL vers %s : erreur %lu", Narrow(d.path).c_str(), GetLastError());
         return false;
     }
-    SetEnvironmentVariableW(ov::kTraceEnv, traceValue); // lue par DllMain de la copie
+    // Lue par DllMain de la copie ; nullptr : variable absente (TraceLevel décide, T36).
+    SetEnvironmentVariableW(ov::kTraceEnv, traceValue);
     d.module = LoadLibraryExW(d.path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     const DWORD loadError = GetLastError();
     SetEnvironmentVariableW(ov::kTraceEnv, L"0");
@@ -2817,6 +2821,461 @@ void T35(TestContext& t)
     else t.Info("DllCanUnloadNow = S_OK après %.0f ms", NowMs() - t0);
 }
 
+// ===========================================================================
+// Outils de registre : clé produit simulée du banc (HKCU, OPTICALVOLUME_REGKEY)
+// ===========================================================================
+
+// Chemin HKCU de <clé produit>[\sub].
+std::wstring BenchKey(const std::wstring& sub)
+{
+    return sub.empty() ? g_dll.regKey : g_dll.regKey + L"\\" + sub;
+}
+
+// Écrit une valeur (la clé est créée au besoin). false et échec du test en cas d'erreur.
+bool RegPut(TestContext& t, const std::wstring& sub, const wchar_t* name, DWORD type, const void* data, DWORD size)
+{
+    HKEY key = nullptr;
+    LONG r = RegCreateKeyExW(HKEY_CURRENT_USER, BenchKey(sub).c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
+                             nullptr);
+    if (r == ERROR_SUCCESS) {
+        r = RegSetValueExW(key, name, 0, type, static_cast<const BYTE*>(data), size);
+        RegCloseKey(key);
+    }
+    if (r != ERROR_SUCCESS) t.Fail("écriture de %s\\%s : erreur %ld", Narrow(BenchKey(sub)).c_str(), Narrow(name).c_str(), r);
+    return r == ERROR_SUCCESS;
+}
+
+bool RegPutDword(TestContext& t, const std::wstring& sub, const wchar_t* name, DWORD value)
+{
+    return RegPut(t, sub, name, REG_DWORD, &value, sizeof(value));
+}
+
+void RegRemoveValue(const std::wstring& sub, const wchar_t* name)
+{
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, BenchKey(sub).c_str(), 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
+        RegDeleteValueW(key, name);
+        RegCloseKey(key);
+    }
+}
+
+// Supprime <clé produit>\sub et ses sous-clés.
+void RegRemoveKey(const std::wstring& sub)
+{
+    RegDeleteTreeW(HKEY_CURRENT_USER, BenchKey(sub).c_str());
+    RegDeleteKeyW(HKEY_CURRENT_USER, BenchKey(sub).c_str());
+}
+
+// ===========================================================================
+// T36 TraceLevel (DESIGN-V2 § 5.1 et § 8.1)
+// ===========================================================================
+
+LONGLONG FileSize(const std::wstring& path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return 0;
+    return (static_cast<LONGLONG>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+}
+
+void T36(TestContext& t)
+{
+    const std::wstring tracePath = g_dll.statusDir + L"\\trace-" + std::to_wstring(GetCurrentProcessId()) + L".log";
+    const std::string where = "HKCU\\" + Narrow(g_dll.regKey);
+
+    enum Kind { kAbsent, kDword, kString, kQword, kBinary };
+    enum Expect { kNone, kFileOnly, kFull };
+    struct Case {
+        const char* label;
+        const wchar_t* env; // OPTICALVOLUME_TRACE, nullptr = absente
+        Kind kind;
+        DWORD value;
+        Expect expect;
+    };
+    const Case cases[] = {
+        { "sans variable ni valeur (désactivé par défaut)", nullptr, kAbsent, 0, kNone },
+        { "TraceLevel=0", nullptr, kDword, 0, kNone },
+        { "TraceLevel=1", nullptr, kDword, 1, kFull },
+        { "TraceLevel=2", nullptr, kDword, 2, kFileOnly },
+        { "TraceLevel=3", nullptr, kDword, 3, kNone },
+        { "TraceLevel REG_SZ \"1\"", nullptr, kString, 1, kNone },
+        { "TraceLevel REG_QWORD 1", nullptr, kQword, 1, kNone },
+        { "TraceLevel REG_BINARY 4 octets = 1", nullptr, kBinary, 1, kNone },
+        { "OPTICALVOLUME_TRACE=0 l'emporte sur TraceLevel=1", L"0", kDword, 1, kNone },
+        { "OPTICALVOLUME_TRACE=2 l'emporte sur TraceLevel=1", L"2", kDword, 1, kFileOnly },
+        { "OPTICALVOLUME_TRACE=1 l'emporte sur TraceLevel=0", L"1", kDword, 0, kFull },
+    };
+
+    int index = 0;
+    for (const Case& c : cases) {
+        ++index;
+        RegRemoveValue(L"", ov::kTraceLevelValue);
+        bool written = true;
+        switch (c.kind) {
+        case kAbsent:
+            break;
+        case kDword:
+            written = RegPutDword(t, L"", ov::kTraceLevelValue, c.value);
+            break;
+        case kString: {
+            const wchar_t text[] = L"1";
+            written = RegPut(t, L"", ov::kTraceLevelValue, REG_SZ, text, sizeof(text));
+            break;
+        }
+        case kQword: {
+            const unsigned long long q = c.value;
+            written = RegPut(t, L"", ov::kTraceLevelValue, REG_QWORD, &q, sizeof(q));
+            break;
+        }
+        case kBinary:
+            written = RegPut(t, L"", ov::kTraceLevelValue, REG_BINARY, &c.value, sizeof(c.value));
+            break;
+        }
+        if (!written) return;
+
+        const LONGLONG before = FileSize(tracePath);
+        wchar_t name[32];
+        swprintf_s(name, L"OvT36-%02d.dll", index);
+        TracedDll d;
+        if (!LoadTracedCopy(t, name, c.env, d)) return; // DllGetClassObject : première ligne tracée
+        UnloadTracedCopy(t, d);
+        const std::string added = ReadFileFrom(tracePath, static_cast<size_t>(before));
+
+        if (c.expect == kNone) {
+            if (!added.empty()) t.Fail("%s : %zu octet(s) écrits dans le journal, attendu aucun", c.label, added.size());
+            continue;
+        }
+        if (added.find("DllGetClassObject(CLSID {447372CA") == std::string::npos) {
+            t.Fail("%s : journal attendu, ligne DllGetClassObject absente (%zu octets)", c.label, added.size());
+            continue;
+        }
+        if (c.expect == kFileOnly) {
+            const std::string cause = c.env ? "événements = désactivés (OPTICALVOLUME_TRACE=2)"
+                                            : "événements = désactivés (TraceLevel=2)";
+            if (added.find(cause) == std::string::npos) t.Fail("%s : \"%s\" absent de l'en-tête", c.label, cause.c_str());
+        } else if (added.find("événements = journal Application, source OpticalVolume") == std::string::npos &&
+                   added.find("événements = RegisterEventSourceW en échec") == std::string::npos) {
+            t.Fail("%s : mode complet non annoncé", c.label);
+        }
+        // Origine du niveau annoncée : la variable, ou la valeur lue sous la clé simulée.
+        const std::string origin = c.env ? std::string("niveau du journal : OPTICALVOLUME_TRACE=") + Narrow(c.env)
+                                         : "niveau du journal : TraceLevel=" + std::to_string(c.value) + " dans " + where;
+        if (added.find(origin) == std::string::npos) t.Fail("%s : origine du niveau absente (\"%s\")", c.label, origin.c_str());
+    }
+    RegRemoveValue(L"", ov::kTraceLevelValue);
+    t.Info("%d cas, clé produit simulée HKCU\\%s", index, Narrow(g_dll.regKey).c_str());
+}
+
+// ===========================================================================
+// T37 modulePath et moduleVersion dans le fichier d'état (DESIGN-V2 § 5.2)
+// ===========================================================================
+
+// Attend un fichier d'état contenant `needle` (3 s au plus) en faisant tourner le traitement.
+bool WaitStatus(TestContext& t, Processor& p, const std::wstring& path, const char* needle, std::string& content)
+{
+    double t0 = NowMs();
+    while (NowMs() - t0 < 3000) {
+        p.RunConst(t, 480);
+        if (ReadStatusFile(path, content) && content.find(needle) != std::string::npos) return true;
+        Sleep(20);
+    }
+    return false;
+}
+
+void T37(TestContext& t)
+{
+    const std::wstring path = StatusPathFor(0x3701);
+    DeleteFileW(path.c_str());
+    Endpoint e = MakeEndpoint(EndpointId(0x3701), false);
+    Apo a;
+    if (!CreateApo(t, a)) return;
+    if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+    Processor p(a, 2, 48000, 480);
+    if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+    auto n = VolumeNotification::MakeV2(e.device.Get(), false, 0.5f, -10.0f, 0.0f);
+    Notify(t, a, n);
+    std::string content;
+    if (!WaitStatus(t, p, path, "volumeSource=notification2", content)) {
+        t.Fail("fichier d'état %s absent ou incomplet après 3 s", Narrow(path).c_str());
+        return;
+    }
+    const std::string modulePath = StatusValue(content, "modulePath");
+    const std::string moduleVersion = StatusValue(content, "moduleVersion");
+    wchar_t loaded[MAX_PATH] = {};
+    GetModuleFileNameW(g_dll.module, loaded, MAX_PATH);
+    if (modulePath.empty()) t.Fail("clé modulePath absente");
+    else if (_stricmp(modulePath.c_str(), Narrow(g_dll.path).c_str()) != 0 &&
+             _stricmp(modulePath.c_str(), Narrow(loaded).c_str()) != 0)
+        t.Fail("modulePath=%s, attendu %s", modulePath.c_str(), Narrow(g_dll.path).c_str());
+    if (moduleVersion != OV_VERSION_STRING)
+        t.Fail("moduleVersion=%s, attendu %s (OV_VERSION_STRING du banc)", moduleVersion.c_str(), OV_VERSION_STRING);
+    if (StatusValue(content, "ceilingDb") != "0.0")
+        t.Fail("ceilingDb=%s, attendu 0.0 (aucun plafond)", StatusValue(content, "ceilingDb").c_str());
+    // Toujours une ligne clé=valeur, CRLF, format=1 conservé.
+    if (StatusValue(content, "format") != "1") t.Fail("format=%s, attendu 1", StatusValue(content, "format").c_str());
+    t.Info("modulePath=%s ; moduleVersion=%s", modulePath.c_str(), moduleVersion.c_str());
+}
+
+// ===========================================================================
+// T38 Plafond de volume par sortie (DESIGN-V2 § 11.1)
+// ===========================================================================
+
+// Sous-clé Settings\{guid} de la sortie de test n.
+std::wstring SettingsSub(unsigned n)
+{
+    std::wstring id = EndpointId(n);
+    return std::wstring(ov::kSettingsSubKey) + L"\\" + id.substr(id.rfind(L'{'));
+}
+
+// Oracle du document : gain final = ComputeTargetGain(...) × 10^(-X/20), X en dB.
+float Capped(float gain, DWORD tenths)
+{
+    return gain * powf(10.0f, -static_cast<float>(tenths) / 200.0f);
+}
+
+// Comme Processor::WaitFor, en vérifiant en plus l'absence de saut : d'un échantillon au
+// suivant, la sortie ne bouge pas plus qu'un pas de rampe (30 ms) de l'écart total. Marge
+// de 5e-5 (-86 dB) : la rampe cumule ses pas en float et rejoint la cible exacte à la
+// dernière trame, ce qui laisse un petit écart d'arrondi.
+bool WaitSmooth(TestContext& t, Processor& p, float from, float to, double timeoutMs, const char* label)
+{
+    const float maxStep = fabsf(to - from) / static_cast<float>(p.rampFrames) * 1.01f + 5e-5f;
+    float previous = from;
+    double t0 = NowMs();
+    for (;;) {
+        if (!p.RunConst(t, 480)) return false;
+        for (UINT32 f = 0; f < 480; ++f) {
+            const float v = p.out[static_cast<size_t>(f) * p.ch];
+            if (fabsf(v - previous) > maxStep) {
+                t.Fail("%s : saut de %.6f entre deux trames (pas de rampe maximal %.6f)", label, fabsf(v - previous), maxStep);
+                return false;
+            }
+            previous = v;
+        }
+        if (p.AllConst(480, to)) return true;
+        if (NowMs() - t0 > timeoutMs) {
+            t.Fail("%s : attendu %.6f, obtenu %.6f après %.0f ms", label, to, previous, NowMs() - t0);
+            return false;
+        }
+        Sleep(1);
+    }
+}
+
+void T38(TestContext& t)
+{
+    const float g10 = DbGain(-10.0f);
+
+    // --- A. Plafond présent au verrouillage, relu en direct, valeurs invalides ---
+    {
+        const unsigned n = 0x3801;
+        const std::wstring sub = SettingsSub(n);
+        RegRemoveKey(sub);
+        if (!RegPutDword(t, sub, ov::kCeilingValue, 60)) return;
+        Endpoint e = MakeEndpoint(EndpointId(n), false);
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+        Processor p(a, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        auto v = VolumeNotification::MakeV2(e.device.Get(), false, 0.5f, -10.0f, 0.0f);
+        Notify(t, a, v);
+        double el = 0;
+        float last = 0;
+        if (!p.WaitFor(t, Capped(g10, 60), 1000, &el, &last)) {
+            t.Fail("plafond 6 dB au verrouillage : attendu %.6f, obtenu %.6f", Capped(g10, 60), last);
+            return;
+        }
+        std::string content;
+        if (!WaitStatus(t, p, StatusPathFor(n), "ceilingDb=-6.0", content))
+            t.Fail("fichier d'état : ceilingDb=-6.0 absent (%s)", StatusValue(content, "ceilingDb").c_str());
+        else if (fabs(atof(StatusValue(content, "targetGainDb").c_str()) + 16.0) > 0.05)
+            t.Fail("targetGainDb=%s, attendu -16.0 (plafond compris)", StatusValue(content, "targetGainDb").c_str());
+
+        // Changements en direct, sans redémarrage ni clic.
+        struct Step { DWORD tenths; const char* label; };
+        const Step steps[] = { { 120, "12 dB" }, { 0, "0 dB" }, { 400, "40 dB (borne)" }, { 5, "0,5 dB" } };
+        float current = Capped(g10, 60);
+        for (const Step& s : steps) {
+            if (!RegPutDword(t, sub, ov::kCeilingValue, s.tenths)) return;
+            if (!WaitSmooth(t, p, current, Capped(g10, s.tenths), 1000, s.label)) return;
+            current = Capped(g10, s.tenths);
+        }
+        // Valeur supprimée : plafond 0.
+        RegRemoveValue(sub, ov::kCeilingValue);
+        if (!WaitSmooth(t, p, current, g10, 1000, "valeur supprimée")) return;
+        current = g10;
+
+        // Valeurs invalides : chacune après un plafond valide, doit ramener à 0 dB.
+        const DWORD outOfRange = 401;
+        const DWORD huge = 0xFFFFFFFFu;
+        const wchar_t text[] = L"60";
+        const unsigned long long q = 60;
+        const DWORD binary = 60;
+        const BYTE shortDword[2] = { 60, 0 };
+        struct Bad { const char* label; DWORD type; const void* data; DWORD size; };
+        const Bad bads[] = {
+            { "REG_DWORD 401 (hors bornes)", REG_DWORD, &outOfRange, sizeof(outOfRange) },
+            { "REG_DWORD 0xFFFFFFFF", REG_DWORD, &huge, sizeof(huge) },
+            { "REG_SZ \"60\"", REG_SZ, text, sizeof(text) },
+            { "REG_QWORD 60", REG_QWORD, &q, sizeof(q) },
+            { "REG_BINARY 4 octets", REG_BINARY, &binary, sizeof(binary) },
+            { "REG_DWORD de 2 octets", REG_DWORD, shortDword, sizeof(shortDword) },
+        };
+        for (const Bad& b : bads) {
+            if (!RegPutDword(t, sub, ov::kCeilingValue, 60)) return;
+            if (!p.WaitFor(t, Capped(g10, 60), 1000, &el, &last)) {
+                t.Fail("avant « %s » : plafond 6 dB non appliqué (%.6f)", b.label, last);
+                return;
+            }
+            if (!RegPut(t, sub, ov::kCeilingValue, b.type, b.data, b.size)) return;
+            if (!p.WaitFor(t, g10, 1000, &el, &last)) {
+                t.Fail("%s : plafond 0 dB attendu (%.6f), obtenu %.6f", b.label, g10, last);
+                return;
+            }
+        }
+        if (!WaitStatus(t, p, StatusPathFor(n), "ceilingDb=0.0", content))
+            t.Fail("fichier d'état : ceilingDb=0.0 attendu après une valeur invalide (%s)",
+                   StatusValue(content, "ceilingDb").c_str());
+        RegRemoveKey(sub);
+    }
+
+    // --- B. Clé absente au démarrage (sortie installée par la v1), créée puis supprimée ---
+    {
+        const unsigned n = 0x3802;
+        const std::wstring sub = SettingsSub(n);
+        RegRemoveKey(sub);
+        Endpoint e = MakeEndpoint(EndpointId(n), false);
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+        Processor p(a, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        auto v = VolumeNotification::MakeV2(e.device.Get(), false, 0.5f, -10.0f, 0.0f);
+        Notify(t, a, v);
+        if (!p.Settle(t, g10, "clé absente : plafond 0")) return;
+        Sleep(50);
+        if (!p.Settle(t, g10, "clé absente : plafond 0 (après 50 ms)")) return;
+
+        // Nouvel essai d'ouverture : délai kCeilingRetryMs / 10 (1 s) avec les délais rapides.
+        const double retry = ov::kCeilingRetryMs / 10.0;
+        if (!RegPutDword(t, sub, ov::kCeilingValue, 60)) return;
+        double el = 0;
+        float last = 0;
+        if (!p.WaitFor(t, Capped(g10, 60), retry * 2 + 500, &el, &last)) {
+            t.Fail("clé créée après le démarrage : plafond non appliqué après %.0f ms (%.6f)", el, last);
+            return;
+        }
+        t.Info("clé créée après le démarrage : plafond appliqué après %.0f ms (nouvel essai toutes les %.0f ms)", el, retry);
+
+        // Surveillée ensuite : un changement est vu tout de suite.
+        if (!RegPutDword(t, sub, ov::kCeilingValue, 120)) return;
+        if (!p.WaitFor(t, Capped(g10, 120), 500, &el, &last)) {
+            t.Fail("clé rouverte : changement non vu après %.0f ms (%.6f)", el, last);
+            return;
+        }
+        // Clé supprimée (/remove) : plafond 0.
+        RegRemoveKey(sub);
+        if (!p.WaitFor(t, g10, retry * 2 + 500, &el, &last)) {
+            t.Fail("clé supprimée : plafond 0 attendu, obtenu %.6f après %.0f ms", last, el);
+            return;
+        }
+        t.Info("clé supprimée : plafond 0 après %.0f ms", el);
+        // Recréée : de nouveau lue.
+        if (!RegPutDword(t, sub, ov::kCeilingValue, 30)) return;
+        if (!p.WaitFor(t, Capped(g10, 30), retry * 2 + 500, &el, &last))
+            t.Fail("clé recréée : plafond 3 dB non appliqué après %.0f ms (%.6f)", el, last);
+        RegRemoveKey(sub);
+    }
+
+    // --- C. Plafond appliqué au gain de secours ---
+    {
+        const unsigned n = 0x3803;
+        const std::wstring sub = SettingsSub(n);
+        RegRemoveKey(sub);
+        if (!RegPutDword(t, sub, ov::kCeilingValue, 60)) return;
+        Endpoint e = MakeEndpoint(EndpointId(n), false); // aucune lecture possible
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+        Processor p(a, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        const float expected = Capped(DbGain(ov::kFallbackGainDb), 60);
+        double el = 0;
+        float last = 0;
+        if (!p.WaitFor(t, expected, 3000, &el, &last)) {
+            t.Fail("secours plafonné : attendu %.6f (-36 dB), obtenu %.6f après %.0f ms", expected, last, el);
+            return;
+        }
+        // Changement du plafond pendant le secours.
+        if (!RegPutDword(t, sub, ov::kCeilingValue, 0)) return;
+        if (!p.WaitFor(t, DbGain(ov::kFallbackGainDb), 1000, &el, &last))
+            t.Fail("secours, plafond retiré : attendu %.6f (-30 dB), obtenu %.6f", DbGain(ov::kFallbackGainDb), last);
+        std::string content;
+        if (!WaitStatus(t, p, StatusPathFor(n), "volumeSource=fallback", content))
+            t.Fail("fichier d'état : volumeSource=fallback absent");
+        RegRemoveKey(sub);
+    }
+
+    // --- D. Sourdine et curseur à 0 % restent silencieux, plafond ou non ---
+    {
+        const unsigned n = 0x3804;
+        const std::wstring sub = SettingsSub(n);
+        RegRemoveKey(sub);
+        if (!RegPutDword(t, sub, ov::kCeilingValue, 100)) return;
+        Endpoint e = MakeEndpoint(EndpointId(n), false);
+        Apo a;
+        if (!CreateApo(t, a)) return;
+        if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return;
+        Processor p(a, 2, 48000, 480);
+        if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return;
+        auto v = VolumeNotification::MakeV2(e.device.Get(), false, 1.0f, 0.0f, 0.0f);
+        Notify(t, a, v);
+        double el = 0;
+        float last = 0;
+        if (!p.WaitFor(t, Capped(1.0f, 100), 1000, &el, &last))
+            t.Fail("100 %% avec plafond 10 dB : attendu %.6f, obtenu %.6f", Capped(1.0f, 100), last);
+        auto m = VolumeNotification::MakeV2(e.device.Get(), true, 1.0f, 0.0f, 0.0f);
+        Notify(t, a, m);
+        p.Settle(t, 0.0f, "sourdine avec plafond");
+        RegRemoveKey(sub);
+    }
+
+    // --- E. Aucune fuite : clé et événement du plafond fermés à l'arrêt du fil ---
+    {
+        const unsigned n = 0x3805;
+        const std::wstring sub = SettingsSub(n);
+        RegRemoveKey(sub);
+        // Une instance d'abord : allocations uniques du processus (pool de fils, COM...).
+        auto cycle = [&](bool withKey) -> bool {
+            if (withKey) {
+                if (!RegPutDword(t, sub, ov::kCeilingValue, 60)) return false;
+            } else {
+                RegRemoveKey(sub);
+            }
+            Endpoint e = MakeEndpoint(EndpointId(n), false);
+            Apo a;
+            if (!CreateApo(t, a)) return false;
+            if (!ExpectHr(t, "Initialize", S_OK, InitV3(a, e.collection.Get()))) return false;
+            Processor p(a, 2, 48000, 480);
+            if (!ExpectHr(t, "LockForProcess", S_OK, p.Lock())) return false;
+            p.RunConst(t, 480);
+            Sleep(20); // le fil a ouvert (ou tenté d'ouvrir) la clé
+            return true; // destruction : arrêt du fil, attendu par le destructeur
+        };
+        if (!cycle(true)) return;
+        Sleep(100);
+        DWORD before = 0, after = 0;
+        GetProcessHandleCount(GetCurrentProcess(), &before);
+        const int rounds = 20;
+        for (int i = 0; i < rounds; ++i)
+            if (!cycle(i % 2 == 0)) return;
+        Sleep(200);
+        GetProcessHandleCount(GetCurrentProcess(), &after);
+        t.Info("poignées du processus : %lu avant, %lu après %d instances", before, after, rounds);
+        if (after > before + 6) t.Fail("fuite probable : %lu poignées de plus après %d instances", after - before, rounds);
+        RegRemoveKey(sub);
+    }
+}
+
 const TestEntry kTests[] = {
     { "T01", "Chargement, fabrique, création, QueryInterface", T01 },
     { "T02", "GetRegistrationProperties", T02 },
@@ -2853,6 +3312,9 @@ const TestEntry kTests[] = {
     { "T33", "Initialize : structure v3 agrandie de 16 octets", T33 },
     { "T34", "Journal de diagnostic (fichier, événements, plafond)", T34 },
     { "T35", "Agrégation COM (création par audiodg)", T35 },
+    { "T36", "TraceLevel lu dans la clé produit", T36 },
+    { "T37", "modulePath et moduleVersion dans le fichier d'état", T37 },
+    { "T38", "Plafond de volume par sortie", T38 },
 };
 
 } // namespace

@@ -3,9 +3,24 @@
 
 #include <winver.h>
 
+// Version unique (DESIGN-V2 § 6.7 et § 7.6) : build.ps1 passe /d OV_VER_MAJOR, OV_VER_MINOR,
+// OV_VER_PATCH et OV_VERSION_STRING, tirés de version.txt. 0 par défaut (compilation à la main).
+#ifndef OV_VER_MAJOR
+#define OV_VER_MAJOR 0
+#endif
+#ifndef OV_VER_MINOR
+#define OV_VER_MINOR 0
+#endif
+#ifndef OV_VER_PATCH
+#define OV_VER_PATCH 0
+#endif
+#ifndef OV_VERSION_STRING
+#define OV_VERSION_STRING "0.0.0"
+#endif
+
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ FILEVERSION OV_VER_MAJOR,OV_VER_MINOR,OV_VER_PATCH,0
+ PRODUCTVERSION OV_VER_MAJOR,OV_VER_MINOR,OV_VER_PATCH,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32
@@ -18,12 +33,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "OpticalVolume"
             VALUE "FileDescription", "OpticalVolume — module audio"
-            VALUE "FileVersion", "1.0.0.0"
+            VALUE "FileVersion", OV_VERSION_STRING
             VALUE "InternalName", "OpticalVolumeApo"
             VALUE "LegalCopyright", "OpticalVolume"
             VALUE "OriginalFilename", "OpticalVolumeApo.dll"
             VALUE "ProductName", "OpticalVolume"
-            VALUE "ProductVersion", "1.0.0.0"
+            VALUE "ProductVersion", OV_VERSION_STRING
         END
     END
     BLOCK "VarFileInfo"

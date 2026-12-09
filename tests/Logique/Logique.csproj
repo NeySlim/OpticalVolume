@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests de la logique pure de l'appli (DESIGN-V2 § 8.1), sans paquet ni WinUI :
+       CalculEtat, ComputeTargetGain porté en C#, StatusFile, Pending, regroupement par adaptateur.
+       Lancement depuis la racine du dépôt : « dotnet run project tests\Logique » avec deux tirets
+       devant project. Code de sortie = nombre d'échecs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- -windows : src\commun lit le registre (Microsoft.Win32), réservé à Windows (CA1416). -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>OpticalVolume.Tests</RootNamespace>
+    <AssemblyName>OpticalVolume.Logique</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\commun\*.cs" Link="Commun\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\app\Modele\CalculEtat.cs" Link="Appli\CalculEtat.cs" />
+    <Compile Include="..\..\src\app\Modele\SourceEtat.cs" Link="Appli\SourceEtat.cs" />
+  </ItemGroup>
+</Project>

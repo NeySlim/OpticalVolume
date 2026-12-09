@@ -1,0 +1,80 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Version unique : passée par build.ps1 (-p:OvVersion=…), lue dans version.txt sinon,
+       2.0.0 si version.txt n'existe pas encore. -->
+  <PropertyGroup>
+    <OvFichierVersion>$(MSBuildThisFileDirectory)..\..\version.txt</OvFichierVersion>
+    <OvVersion Condition="'$(OvVersion)' == '' and Exists('$(OvFichierVersion)')">$([System.IO.File]::ReadAllText('$(OvFichierVersion)').Trim())</OvVersion>
+    <OvVersion Condition="'$(OvVersion)' == ''">2.0.0</OvVersion>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RootNamespace>OpticalVolume</RootNamespace>
+    <AssemblyName>OpticalVolume</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+
+    <!-- WinUI 3 non empaqueté, autonome (DESIGN-V2 § 6.3) -->
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <WindowsAppSdkDeploymentManagerInitialize>false</WindowsAppSdkDeploymentManagerInitialize>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <DefaultLanguage>fr-FR</DefaultLanguage>
+    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
+
+    <!-- Native AOT ; build.ps1 -NoAot passe -p:OvAot=false -->
+    <OvAot Condition="'$(OvAot)' == ''">true</OvAot>
+    <PublishAot Condition="'$(OvAot)' == 'true'">true</PublishAot>
+    <PublishTrimmed Condition="'$(OvAot)' != 'true'">false</PublishTrimmed>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <Version>$(OvVersion)</Version>
+    <FileVersion>$(OvVersion).0</FileVersion>
+    <InformationalVersion>$(OvVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>OpticalVolume</Product>
+    <AssemblyTitle>OpticalVolume</AssemblyTitle>
+    <Company>OpticalVolume</Company>
+    <Copyright></Copyright>
+    <NeutralLanguage>fr-FR</NeutralLanguage>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Composant WinUI seul plutôt que le métapaquet Microsoft.WindowsAppSDK (§ 6.3, mesuré au lot 4) :
+       le métapaquet ajoute AI, ML (onnxruntime, DirectML), Search et Widgets, inutiles ici.
+       Publication AOT : 160 Mo avec le métapaquet, 102 Mo avec WinUI seul (dont 36 Mo de .pdb). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+  </ItemGroup>
+
+  <!-- Logo : produit en parallèle par le lot 1. Référencé seulement s'il existe, pour que le
+       projet compile avant. Emplacement prévu : assets\logo\genere\ (§ 6.4), sinon assets\. -->
+  <PropertyGroup>
+    <OvDossierLogo Condition="Exists('$(MSBuildThisFileDirectory)..\..\assets\logo\genere\OpticalVolume.ico')">$(MSBuildThisFileDirectory)..\..\assets\logo\genere\</OvDossierLogo>
+    <OvDossierLogo Condition="'$(OvDossierLogo)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\assets\OpticalVolume.ico')">$(MSBuildThisFileDirectory)..\..\assets\</OvDossierLogo>
+    <ApplicationIcon Condition="'$(OvDossierLogo)' != ''">$(OvDossierLogo)OpticalVolume.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OvDossierLogo)' != ''">
+    <Content Include="$(OvDossierLogo)OpticalVolume.ico" Link="Assets\OpticalVolume.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(OvDossierLogo)Logo-*.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- src\commun : C# 5 partagé avec le moteur (§ 6.1). Son .editorconfig (generated_code = true)
+       y désactive le contexte nullable, d'où zéro avertissement avec Nullable et TreatWarningsAsErrors. -->
+  <ItemGroup>
+    <Compile Include="..\commun\*.cs" Link="Commun\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

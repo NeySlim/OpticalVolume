@@ -1,0 +1,264 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="OpticalVolume.FenetrePrincipale"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:modele="using:OpticalVolume.Modele"
+    xmlns:vues="using:OpticalVolume.Vues">
+
+    <Window.SystemBackdrop>
+        <MicaBackdrop Kind="Base" />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="Racine">
+        <Grid.Resources>
+            <!-- Carte façon Paramètres (§ 4.4). -->
+            <Style x:Key="StyleCarte" TargetType="Grid">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+                <Setter Property="Padding" Value="16,12,16,12" />
+                <Setter Property="MinHeight" Value="68" />
+                <Setter Property="ColumnSpacing" Value="16" />
+            </Style>
+            <!-- Titre de section (Sorties, Réglages, À propos). -->
+            <Style x:Key="StyleTitreSection" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+                <Setter Property="Margin" Value="1,28,0,8" />
+                <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+            </Style>
+            <!-- Ligne dans le contenu d'un Expander ou d'une carte, séparée par un filet. -->
+            <Style x:Key="StyleLigneInterne" TargetType="Grid">
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="0,1,0,0" />
+                <Setter Property="Padding" Value="52,12,16,12" />
+                <Setter Property="MinHeight" Value="52" />
+                <Setter Property="ColumnSpacing" Value="16" />
+            </Style>
+            <Style x:Key="StyleDescription" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="WrapWholeWords" />
+            </Style>
+        </Grid.Resources>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Fond plein pour les captures : Mica n'apparaît pas dans RenderTargetBitmap (§ 8.2). -->
+        <Border x:Name="FondCapture" Grid.RowSpan="2" Visibility="Collapsed"
+                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+
+        <TitleBar x:Name="BarreTitre" x:Uid="BarreTitre"
+                  Subtitle="{x:Bind Vue.SousTitre, Mode=OneWay}"
+                  IsBackButtonVisible="False" IsPaneToggleButtonVisible="False" />
+
+        <ScrollViewer x:Name="Defilement" Grid.Row="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto" IsTabStop="False">
+            <StackPanel x:Name="Contenu" MaxWidth="1000" Padding="36,4,36,36">
+
+                <TextBlock x:Uid="EnTete" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"
+                           AutomationProperties.HeadingLevel="Level1" />
+                <TextBlock x:Uid="Introduction" Style="{StaticResource BodyTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="WrapWholeWords" Margin="0,8,0,0" MaxWidth="760" HorizontalAlignment="Left" />
+
+                <!-- InfoBars globales (§ 4.6) -->
+                <ItemsRepeater ItemsSource="{x:Bind Vue.InfoBars}" Margin="0,20,0,0" TabFocusNavigation="Local">
+                    <ItemsRepeater.Layout>
+                        <StackLayout Spacing="8" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="modele:ModeleInfoBar">
+                            <InfoBar IsOpen="True"
+                                     Severity="{x:Bind Gravite}"
+                                     Title="{x:Bind Titre}"
+                                     Message="{x:Bind Message}"
+                                     IsClosable="{x:Bind Refermable}"
+                                     CloseButtonClick="{x:Bind Fermer}">
+                                <InfoBar.ActionButton>
+                                    <Button Content="{x:Bind TexteBouton}" Visibility="{x:Bind BoutonVisible}"
+                                            Click="{x:Bind Agir}" />
+                                </InfoBar.ActionButton>
+                            </InfoBar>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+
+                <!-- Sorties -->
+                <TextBlock x:Uid="SectionSorties" Style="{StaticResource StyleTitreSection}" Margin="1,20,0,8" />
+                <TextBlock x:Uid="AucuneSortie" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Visibility="{x:Bind Vue.AucuneSortie, Mode=OneWay}" Margin="1,0,0,8" />
+                <ItemsRepeater ItemsSource="{x:Bind Vue.Sorties}" TabFocusNavigation="Local" VerticalCacheLength="40">
+                    <ItemsRepeater.Layout>
+                        <StackLayout Spacing="4" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="modele:CarteSortie">
+                            <vues:VueCarte Carte="{x:Bind}" />
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+
+                <Expander x:Name="AutresSorties" Margin="0,4,0,0" Padding="0"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          Visibility="{x:Bind Vue.AutresSortiesVisibles, Mode=OneWay}">
+                    <Expander.Header>
+                        <Grid ColumnSpacing="16" Padding="0,12,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE767;" FontSize="20" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock x:Uid="AutresSortiesTitre" Style="{StaticResource BodyTextBlockStyle}" />
+                                <TextBlock x:Uid="AutresSortiesDescription" Style="{StaticResource StyleDescription}" />
+                            </StackPanel>
+                        </Grid>
+                    </Expander.Header>
+                    <ItemsRepeater ItemsSource="{x:Bind Vue.AutresSorties}" TabFocusNavigation="Local" VerticalCacheLength="40" Margin="0,-1,0,0">
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="modele:CarteSortie">
+                                <vues:VueCarte Carte="{x:Bind}" EnLigne="True" />
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                </Expander>
+
+                <!-- Réglages (§ 11.2) et Diagnostic (§ 4.8) -->
+                <TextBlock x:Uid="SectionReglages" Style="{StaticResource StyleTitreSection}" />
+                <Grid x:Name="CarteSuivi" Style="{StaticResource StyleCarte}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <FontIcon Glyph="&#xE895;" FontSize="20" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock x:Uid="SuiviTitre" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Uid="SuiviDescription" Style="{StaticResource StyleDescription}" />
+                    </StackPanel>
+                    <StackPanel x:Name="ZoneSuivi" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Vue.LibelleSuivi, Mode=OneWay}" VerticalAlignment="Center" Margin="0,0,12,0"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                        <Grid MinWidth="40">
+                            <ToggleSwitch x:Name="InterrupteurSuivi" x:Uid="InterrupteurSuivi" OnContent="" OffContent="" MinWidth="0" Margin="0,0,-12,0"
+                                          IsOn="{x:Bind Vue.SuiviActive, Mode=OneWay}"
+                                          IsEnabled="{x:Bind Vue.InterrupteursLibres, Mode=OneWay}"
+                                          Visibility="{x:Bind Vue.SuiviLibre, Mode=OneWay}"
+                                          Toggled="InterrupteurSuivi_Toggled" />
+                            <ProgressRing IsActive="{x:Bind Vue.SuiviOccupe, Mode=OneWay}" Width="20" Height="20" />
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+
+                <Expander x:Name="Diagnostic" Margin="0,4,0,0" Padding="0"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <Expander.Header>
+                        <Grid ColumnSpacing="16" Padding="0,12,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE9D9;" FontSize="20" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock x:Uid="DiagnosticTitre" Style="{StaticResource BodyTextBlockStyle}" />
+                                <TextBlock x:Uid="DiagnosticDescription" Style="{StaticResource StyleDescription}" />
+                            </StackPanel>
+                        </Grid>
+                    </Expander.Header>
+                    <StackPanel>
+                        <Grid x:Name="LigneJournal" Style="{StaticResource StyleLigneInterne}" BorderThickness="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock x:Uid="JournalTitre" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Bind Vue.DescriptionJournal, Mode=OneWay}" Style="{StaticResource StyleDescription}" />
+                            </StackPanel>
+                            <StackPanel x:Name="ZoneJournal" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind Vue.LibelleJournal, Mode=OneWay}" VerticalAlignment="Center" Margin="0,0,12,0"
+                                           AutomationProperties.AccessibilityView="Raw" />
+                                <Grid MinWidth="40">
+                                    <ToggleSwitch x:Name="InterrupteurJournal" x:Uid="InterrupteurJournal" OnContent="" OffContent="" MinWidth="0" Margin="0,0,-12,0"
+                                                  IsOn="{x:Bind Vue.JournalActive, Mode=OneWay}"
+                                                  IsEnabled="{x:Bind Vue.InterrupteursLibres, Mode=OneWay}"
+                                                  Visibility="{x:Bind Vue.JournalLibre, Mode=OneWay}"
+                                                  Toggled="InterrupteurJournal_Toggled" />
+                                    <ProgressRing IsActive="{x:Bind Vue.JournalOccupe, Mode=OneWay}" Width="20" Height="20" />
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                        <Grid Style="{StaticResource StyleLigneInterne}">
+                            <StackPanel x:Name="BoutonsDiagnostic" Orientation="Horizontal" Spacing="8">
+                                <Button x:Uid="BoutonDossierJournal" Click="DossierJournal_Click" />
+                                <Button x:Uid="BoutonRapport" Click="Rapport_Click" />
+                                <Button x:Uid="BoutonRedemarrer" Click="Redemarrer_Click"
+                                        IsEnabled="{x:Bind Vue.InterrupteursLibres, Mode=OneWay}" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Expander>
+
+                <!-- À propos (§ 4.8) -->
+                <TextBlock x:Uid="SectionAPropos" Style="{StaticResource StyleTitreSection}" />
+                <StackPanel>
+                    <Grid Style="{StaticResource StyleCarte}" CornerRadius="4,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Image x:Name="LogoAPropos" Width="32" Height="32" VerticalAlignment="Center"
+                               AutomationProperties.AccessibilityView="Raw" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{x:Bind Vue.TexteVersion, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Text="{x:Bind Vue.TexteModule, Mode=OneWay}" Style="{StaticResource StyleDescription}" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,0,1,1"
+                          CornerRadius="0,0,4,4">
+                        <StackPanel>
+                            <StackPanel Padding="64,12,16,12" Spacing="2">
+                                <TextBlock Text="{x:Bind TexteSecours(Vue.CheminSecours), Mode=OneWay}"
+                                           Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                <TextBlock x:Uid="AProposSecoursPhrase" Style="{StaticResource StyleDescription}" />
+                            </StackPanel>
+                            <Grid Style="{StaticResource StyleLigneInterne}" Padding="64,12,16,12">
+                                <StackPanel x:Name="BoutonsAPropos" Orientation="Horizontal" Spacing="8">
+                                    <Button x:Uid="BoutonDossierDonnees" Click="DossierDonnees_Click" />
+                                    <Button x:Uid="BoutonDesinstaller" Click="Desinstaller_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Dialogue rendu en ligne pour les captures (option « dialog ») : les Popup ne sont pas capturés (§ 8.2). -->
+        <Grid x:Name="CoucheDialogue" Grid.RowSpan="2" Visibility="Collapsed"
+              Background="{ThemeResource SmokeFillColorDefaultBrush}">
+            <Border x:Name="CadreDialogue"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MinWidth="{ThemeResource ContentDialogMinWidth}" MaxWidth="{ThemeResource ContentDialogMaxWidth}"
+                    Margin="24"
+                    Background="{ThemeResource ContentDialogBackground}"
+                    BorderBrush="{ThemeResource ContentDialogBorderBrush}" BorderThickness="1"
+                    CornerRadius="{ThemeResource OverlayCornerRadius}">
+                <vues:VueDialogue x:Name="DialogueEnLigne" />
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

@@ -43,7 +43,7 @@ const char* VolumeSourceName(VolumeSource source)
 
 namespace {
 Timings g_timings = { kInitialWaitMs, kCallbackFallbackMs, kFallbackGainDelayMs, kStatusMinIntervalMs,
-                      kCacheMaxAgeMs };
+                      kCacheMaxAgeMs, kCeilingRetryMs };
 }
 
 void InitTimingsFromEnvironment()
@@ -58,6 +58,7 @@ void InitTimingsFromEnvironment()
         g_timings.fallbackGainDelayMs = kFallbackGainDelayMs / 10;
         g_timings.statusMinIntervalMs = kStatusMinIntervalMs / 10;
         g_timings.cacheMaxAgeMs = kCacheMaxAgeMs / 10;
+        g_timings.ceilingRetryMs = kCeilingRetryMs / 10;
     }
 }
 
@@ -157,17 +158,63 @@ void VolumeShared::Release()
     }
 }
 
-// Écrit un gain issu d'une vraie valeur de volume. Si un gain de secours est en cours de
-// publication sur un autre fil (known == 2), on réécrit la cible après coup pour que la
-// valeur réelle gagne toujours.
+namespace {
+// Essais au plus pour publier une cible cohérente (voir RefreshTarget).
+constexpr int kRefreshAttempts = 16;
+} // namespace
+
+// Écrit un gain issu d'une vraie valeur de volume (sans plafond). Si un gain de secours est
+// en cours de publication sur un autre fil (known == 2), sa vérification voit known changer
+// et republie : la valeur réelle gagne toujours.
 void VolumeShared::StoreRealGain(float gain)
 {
     m_lastRealGain.store(gain);
-    targetGain.store(gain);
-    if (known.exchange(1) == 2)
+    known.store(1);
+    RefreshTarget();
+}
+
+// Chaque fil qui change une entrée (gain réel, secours, plafond) recalcule la cible après son
+// changement, puis relit les entrées après son écriture : la dernière écriture de targetGain
+// est donc toujours faite avec des entrées à jour. Atomiques séquentielles, sans verrou ni
+// attente (le fil de notification ne doit jamais attendre).
+void VolumeShared::RefreshTarget()
+{
+    const float fallback = powf(10.0f, kFallbackGainDb / 20.0f);
+    for (int attempt = 0; attempt < kRefreshAttempts; ++attempt)
     {
+        const uint32_t state = known.load();
+        const float real = m_lastRealGain.load();
+        const float limit = m_fallbackLimit.load();
+        const float ceiling = ceilingGain.load();
+        float gain = 0.0f;
+        if (state == 1)
+        {
+            gain = real * ceiling;
+        }
+        else if (state == 2)
+        {
+            gain = fallback * ceiling;
+            if (gain > limit) gain = limit;
+        }
+        else
+        {
+            return; // rien de publié : silence ou gain amorcé par le cache (plafond déjà compris)
+        }
         targetGain.store(gain);
+        if (known.load() == state && m_lastRealGain.load() == real && m_fallbackLimit.load() == limit &&
+            ceilingGain.load() == ceiling)
+        {
+            return;
+        }
     }
+}
+
+void VolumeShared::SetCeiling(uint32_t tenthsDb)
+{
+    if (tenthsDb > kCeilingMaxTenthsDb) tenthsDb = 0; // ne devrait pas arriver : l'appelant valide
+    ceilingTenthsDb.store(tenthsDb);
+    ceilingGain.store(tenthsDb == 0 ? 1.0f : powf(10.0f, -static_cast<float>(tenthsDb) / 200.0f));
+    RefreshTarget();
 }
 
 void VolumeShared::Publish(bool isMuted, float scalarValue, float masterDbValue, float maxDbValue,
@@ -192,27 +239,22 @@ void VolumeShared::PublishZero(bool isMuted, float scalarValue, VolumeSource fro
 
 void VolumeShared::PublishFallbackIfNothing()
 {
-    // Gain amorcé par le cache mais jamais confirmé : on le plafonne au gain de secours,
-    // pour ne pas garder indéfiniment un gain fort peut-être périmé.
-    float gain = powf(10.0f, kFallbackGainDb / 20.0f);
-    if (seededFromCache.load() != 0)
-    {
-        const float seed = m_seedGain.load();
-        if (seed < gain) gain = seed;
-    }
+    // Gain amorcé par le cache mais jamais confirmé : le secours ne dépasse pas ce gain,
+    // pour ne pas garder indéfiniment un gain fort peut-être périmé. Le gain de secours
+    // (-30 dB) reçoit aussi le plafond de la sortie (§ 11.1), appliqué par RefreshTarget.
+    // Les deux appelants calculent la même borne : l'écrire avant l'échange est sans danger.
+    m_fallbackLimit.store(seededFromCache.load() != 0 ? m_seedGain.load() : 1.0f);
     uint32_t expected = 0;
     if (!known.compare_exchange_strong(expected, 2)) return;
     source.store(static_cast<uint32_t>(VolumeSource::Fallback));
-    targetGain.store(gain);
-    // Une vraie valeur est arrivée pendant ce temps : elle doit l'emporter.
-    if (known.load() == 1)
-    {
-        targetGain.store(m_lastRealGain.load());
-    }
+    // Si une vraie valeur arrive pendant ce temps, RefreshTarget le voit et la publie.
+    RefreshTarget();
     // Hors temps réel (fil de travail, temporisateur ou LockForProcess).
-    trace::Line(L"gain de secours publié : %.1f dB (aucune valeur de volume reçue%s)",
+    const float gain = targetGain.load();
+    trace::Line(L"gain de secours publié : %.1f dB (aucune valeur de volume reçue%s, plafond -%u.%u dB)",
                 gain > 0.0f ? 20.0 * log10(static_cast<double>(gain)) : -999.0,
-                seededFromCache.load() != 0 ? L", instance amorcée par le cache" : L"");
+                seededFromCache.load() != 0 ? L", instance amorcée par le cache" : L"",
+                ceilingTenthsDb.load() / 10, ceilingTenthsDb.load() % 10);
 }
 
 void VolumeShared::SeedFromCache(float gain)

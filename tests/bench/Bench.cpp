@@ -1,6 +1,8 @@
 // OvTestBench.exe : banc de test de OpticalVolumeApo.dll sans installation (section 13.1).
 // Usage : OvTestBench.exe [chemin\OpticalVolumeApo.dll] [/only Txx]
-// Aucun droit requis, aucune écriture dans le registre. Code de sortie = nombre d'échecs.
+// Aucun droit requis. Seule écriture dans le registre : la clé produit simulée du banc,
+// HKCU\Software\OpticalVolumeSimulation\Banc-<pid>\... (OPTICALVOLUME_REGKEY), supprimée à
+// la fin. Code de sortie = nombre d'échecs.
 #include "Fakes.h"
 
 #include <cctype>
@@ -98,6 +100,22 @@ void RemoveStatusDir(const std::wstring& dir)
     RemoveDirectoryW(dir.c_str());
 }
 
+constexpr wchar_t kSimulationRoot[] = L"Software\\OpticalVolumeSimulation";
+
+// Supprime l'arbre du banc, puis la racine de simulation si elle est vide (une simulation
+// en cours peut l'occuper : RegDeleteKeyW échoue alors sans rien toucher).
+void RemoveBenchRegistry(const std::wstring& root)
+{
+    if (root.empty()) return;
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, root.c_str(), 0, KEY_ALL_ACCESS, &key) == ERROR_SUCCESS) {
+        RegDeleteTreeW(key, nullptr);
+        RegCloseKey(key);
+        RegDeleteKeyW(HKEY_CURRENT_USER, root.c_str());
+    }
+    RegDeleteKeyW(HKEY_CURRENT_USER, kSimulationRoot);
+}
+
 void PrintUsage()
 {
     printf("Usage : OvTestBench.exe [chemin\\OpticalVolumeApo.dll] [/only Txx]\n");
@@ -143,6 +161,12 @@ int wmain(int argc, wchar_t** argv)
     // Journal de diagnostic désactivé pour la DLL testée : il ne doit fausser aucune durée.
     // T34 charge des copies de la DLL avec le journal actif.
     SetEnvironmentVariableW(ov::kTraceEnv, L"0");
+    // Clé produit simulée, propre à ce processus : TraceLevel (T36) et plafonds (T38). La
+    // DLL ne lit donc jamais HKLM pendant le banc.
+    g_dll.regRoot = std::wstring(kSimulationRoot) + L"\\Banc-" + std::to_wstring(GetCurrentProcessId());
+    g_dll.regKey = g_dll.regRoot + L"\\HKLM\\SOFTWARE\\OpticalVolume";
+    RemoveBenchRegistry(g_dll.regRoot);
+    SetEnvironmentVariableW(ov::kRegKeyEnv, g_dll.regKey.c_str());
 
     HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(hrCom)) {
@@ -180,6 +204,7 @@ int wmain(int argc, wchar_t** argv)
     if (run == 0) {
         printf("Aucun test ne correspond à \"%s\".\n", only.c_str());
         RemoveStatusDir(g_dll.statusDir);
+        RemoveBenchRegistry(g_dll.regRoot);
         CoUninitialize();
         return 100;
     }
@@ -189,6 +214,7 @@ int wmain(int argc, wchar_t** argv)
     g_dll.factory.Reset();
     // La DLL n'est pas déchargée ici (T25 s'en charge) : des fils de travail peuvent
     // encore être en train de s'arrêter.
+    RemoveBenchRegistry(g_dll.regRoot);
     if (failures == 0) RemoveStatusDir(g_dll.statusDir);
     else printf("Fichiers d'état conservés dans %s\n", Narrow(g_dll.statusDir).c_str());
     fflush(stdout);

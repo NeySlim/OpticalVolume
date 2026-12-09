@@ -10,8 +10,12 @@
 //   court ; un échec d'écriture est ignoré.
 // - Au plus kTraceMaxLines lignes par chargement de la DLL ; une même ligne (mêmes
 //   arguments, même résultat) n'est écrite que kTraceMaxRepeats fois.
-// - OPTICALVOLUME_TRACE (lue une fois au chargement) : "0" = désactivé ; "2" = fichier
-//   seulement (banc de test) ; toute autre valeur ou absente = événements + fichier.
+// - Niveau (DESIGN-V2 § 5.1), résolu une seule fois au premier appel d'Enabled(), Line()
+//   ou LineHr() (InitOnceExecuteOnce, jamais sous le verrou du chargeur) :
+//   1. OPTICALVOLUME_TRACE (notée au chargement), si elle est définie : "0" = désactivé ;
+//      "2" = fichier seulement ; toute autre valeur = événements + fichier ;
+//   2. sinon TraceLevel (REG_DWORD) de la clé produit (ProductKey.h) : 1 = événements +
+//      fichier, 2 = fichier seulement ; absente, autre valeur, autre type ou erreur = désactivé.
 #pragma once
 
 #include <windows.h>
@@ -21,13 +25,15 @@
 namespace ov {
 namespace trace {
 
-// DllMain, DLL_PROCESS_ATTACH : lit OPTICALVOLUME_TRACE et note l'heure de chargement.
-// Aucune E/S ici (verrou du chargeur).
+// DllMain, DLL_PROCESS_ATTACH : note le module, l'heure de chargement et la valeur brute
+// d'OPTICALVOLUME_TRACE. Aucune E/S ni lecture du registre ici (verrou du chargeur).
 void InitFromEnvironment(HMODULE module);
 // DllMain, DLL_PROCESS_DETACH : dernière ligne dans le fichier puis fermeture. Ne fait
 // rien si le processus se termine.
 void ShutdownFromDllMain(bool processTerminating);
 
+// Vrai si le journal est actif. Le premier appel résout le niveau (lecture du registre) :
+// jamais depuis DllMain ni APOProcess.
 bool Enabled();
 
 // Une ligne de journal (hors temps réel). Format de type wprintf (%s = chaîne large).

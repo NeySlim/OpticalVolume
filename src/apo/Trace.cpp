@@ -14,6 +14,7 @@
 #include <cwchar>
 
 #include "OpticalVolumeShared.h"
+#include "ProductKey.h"
 #include "VolumeShared.h"
 
 namespace ov {
@@ -35,12 +36,22 @@ enum Mode : uint32_t
     kModeOff = 0,
     kModeFileOnly = 1,
     kModeFull = 2,
+    kModeUnresolved = 3, // pas encore résolu : premier appel d'Enabled() (InitOnce)
 };
 
-std::atomic<uint32_t> g_mode{ kModeFull };
+std::atomic<uint32_t> g_mode{ kModeUnresolved };
 HMODULE g_module = nullptr;
 FILETIME g_loadedUtc = {};
 ULONGLONG g_loadedTick = 0;
+
+// Valeur brute d'OPTICALVOLUME_TRACE notée dans DllMain (longueur 0 = absente).
+wchar_t g_envTrace[8] = {};
+DWORD g_envTraceLen = 0;
+
+// Résolution du niveau, une seule fois, hors du verrou du chargeur (DESIGN-V2 § 5.1).
+INIT_ONCE g_modeOnce = INIT_ONCE_STATIC_INIT;
+wchar_t g_levelOrigin[700] = {}; // d'où vient le niveau (en-tête du journal)
+wchar_t g_fileOnlyCause[40] = {}; // texte « désactivés (...) » du mode fichier seul
 
 // Tout ce qui suit est protégé par g_lock (méthodes non temps réel uniquement).
 SRWLOCK g_lock = SRWLOCK_INIT;
@@ -185,7 +196,7 @@ void OpenLocked()
     // Canaux retenus (ou erreurs d'ouverture) : annoncés dès le premier événement.
     wchar_t events[160] = {};
     if (g_mode.load() != kModeFull)
-        wcsncpy_s(events, L"désactivés (OPTICALVOLUME_TRACE=2)", _TRUNCATE);
+        _snwprintf_s(events, _TRUNCATE, L"désactivés (%s)", g_fileOnlyCause);
     else if (g_eventSource)
         wcsncpy_s(events, L"journal Application, source OpticalVolume", _TRUNCATE);
     else
@@ -211,9 +222,9 @@ void OpenLocked()
 
     wchar_t line[kLineChars];
     _snwprintf_s(line, _TRUNCATE,
-                 L"OpticalVolume %lu.%lu (journal de diagnostic, compilé %hs %hs) chargé dans %s (pid %lu, session %lu, "
+                 L"OpticalVolume %hs (journal de diagnostic, compilé %hs %hs) chargé dans %s (pid %lu, session %lu, "
                  L"compte %s) ; canaux du journal : événements = %s ; fichier = %s",
-                 kVersionMajor, kVersionMinor, __DATE__, __TIME__, host, pid, session, user, events, file);
+                 kVersionString, __DATE__, __TIME__, host, pid, session, user, events, file);
     EmitLocked(line, g_file == INVALID_HANDLE_VALUE || (g_mode.load() == kModeFull && !g_eventSource), kEventInfo);
 
     // En-tête 2 : la DLL, son heure de chargement, les variables d'environnement lues.
@@ -226,9 +237,10 @@ void OpenLocked()
     wchar_t status[MAX_PATH] = {};
     EnvValue(kStatusDirEnv, status, ARRAYSIZE(status));
     _snwprintf_s(line, _TRUNCATE,
-                 L"DLL %s chargée à %s (il y a %llu ms) ; %s=%s ; %s=%s ; plafond %u lignes, répétitions limitées à %u",
+                 L"DLL %s chargée à %s (il y a %llu ms) ; %s=%s ; %s=%s ; niveau du journal : %s ; plafond %u lignes, "
+                 L"répétitions limitées à %u",
                  dll, loaded, GetTickCount64() - g_loadedTick, kFastTimersEnv, fast, kStatusDirEnv, status,
-                 kTraceMaxLines, kTraceMaxRepeats);
+                 g_levelOrigin, kTraceMaxLines, kTraceMaxRepeats);
     EmitLocked(line, false, kEventInfo);
 }
 
@@ -371,6 +383,51 @@ const NamedGuid kProcessingModes[] = {
     { { 0x28941CBA, 0x3BE6, 0x4A78, { 0x9A, 0x76, 0x30, 0xFD, 0x91, 0x55, 0x9B, 0x64 } }, L"FAR_FIELD_SPEECH" },
 };
 
+// Résolution du niveau (InitOnceExecuteOnce, premier appel d'Enabled()). Jamais sous le
+// verrou du chargeur : DllMain ne fait que noter la variable d'environnement.
+// 1. OPTICALVOLUME_TRACE définie : elle l'emporte ("0" désactivé, "2" fichier seul, sinon complet).
+// 2. Sinon TraceLevel (REG_DWORD) de la clé produit : 1 complet, 2 fichier seul, tout le
+//    reste (absente, autre valeur, autre type, erreur) désactivé.
+BOOL CALLBACK ResolveMode(PINIT_ONCE once, PVOID parameter, PVOID* context)
+{
+    UNREFERENCED_PARAMETER(once);
+    UNREFERENCED_PARAMETER(parameter);
+    UNREFERENCED_PARAMETER(context);
+
+    uint32_t mode = kModeOff;
+    if (g_envTraceLen > 0)
+    {
+        if (g_envTraceLen == 1 && g_envTrace[0] == L'0') mode = kModeOff;
+        else if (g_envTraceLen == 1 && g_envTrace[0] == L'2') mode = kModeFileOnly;
+        else mode = kModeFull;
+        _snwprintf_s(g_levelOrigin, _TRUNCATE, L"%s=%s (prioritaire sur %s)", kTraceEnv,
+                     g_envTraceLen < ARRAYSIZE(g_envTrace) ? g_envTrace : L"(valeur longue)", kTraceLevelValue);
+        _snwprintf_s(g_fileOnlyCause, _TRUNCATE, L"%s=2", kTraceEnv);
+    }
+    else
+    {
+        wchar_t where[600] = {};
+        HKEY key = nullptr;
+        LONG result = OpenProductKey(nullptr, KEY_QUERY_VALUE, &key, where, ARRAYSIZE(where));
+        DWORD level = 0;
+        if (result == ERROR_SUCCESS)
+        {
+            result = ReadStrictDword(key, kTraceLevelValue, &level);
+            RegCloseKey(key);
+        }
+        if (result == ERROR_SUCCESS && level == kTraceLevelFull) mode = kModeFull;
+        else if (result == ERROR_SUCCESS && level == kTraceLevelFileOnly) mode = kModeFileOnly;
+        if (result == ERROR_SUCCESS)
+            _snwprintf_s(g_levelOrigin, _TRUNCATE, L"%s=%lu dans %s", kTraceLevelValue, level, where);
+        else
+            _snwprintf_s(g_levelOrigin, _TRUNCATE, L"%s illisible dans %s (erreur %ld)", kTraceLevelValue, where,
+                         result);
+        _snwprintf_s(g_fileOnlyCause, _TRUNCATE, L"%s=2", kTraceLevelValue);
+    }
+    g_mode.store(mode);
+    return TRUE;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -381,11 +438,9 @@ void InitFromEnvironment(HMODULE module)
     GetSystemTimeAsFileTime(&g_loadedUtc);
     g_loadedTick = GetTickCount64();
     // Lecture simple d'une variable d'environnement : sans danger sous le verrou du chargeur.
-    wchar_t value[8] = {};
-    const DWORD len = GetEnvironmentVariableW(kTraceEnv, value, ARRAYSIZE(value));
-    if (len == 1 && value[0] == L'0') g_mode.store(kModeOff);
-    else if (len == 1 && value[0] == L'2') g_mode.store(kModeFileOnly);
-    else g_mode.store(kModeFull);
+    // Le niveau lui-même (variable ou registre) est résolu plus tard, par Enabled().
+    g_envTraceLen = GetEnvironmentVariableW(kTraceEnv, g_envTrace, ARRAYSIZE(g_envTrace));
+    if (g_envTraceLen >= ARRAYSIZE(g_envTrace)) g_envTrace[0] = L'\0'; // trop longue : « autre valeur »
 }
 
 void ShutdownFromDllMain(bool processTerminating)
@@ -415,7 +470,14 @@ void ShutdownFromDllMain(bool processTerminating)
 
 bool Enabled()
 {
-    return g_mode.load(std::memory_order_relaxed) != kModeOff;
+    uint32_t mode = g_mode.load(std::memory_order_relaxed);
+    if (mode == kModeUnresolved)
+    {
+        // Premier appel (DllGetClassObject en pratique) : lecture unique, les autres fils attendent.
+        InitOnceExecuteOnce(&g_modeOnce, ResolveMode, nullptr, nullptr);
+        mode = g_mode.load();
+    }
+    return mode != kModeOff && mode != kModeUnresolved;
 }
 
 void Line(const wchar_t* format, ...)

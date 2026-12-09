@@ -248,6 +248,10 @@ struct BenchDll {
     PfnDllCanUnloadNow canUnloadNow = nullptr;
     ComPtr<IClassFactory> factory;
     std::wstring statusDir; // dossier temporaire du banc (OPTICALVOLUME_STATUS_DIR)
+    // Clé produit simulée du banc, relative à HKCU (OPTICALVOLUME_REGKEY) :
+    // Software\OpticalVolumeSimulation\Banc-<pid>\HKLM\SOFTWARE\OpticalVolume.
+    std::wstring regKey;
+    std::wstring regRoot;   // Software\OpticalVolumeSimulation\Banc-<pid>, supprimée à la fin
 };
 
 extern BenchDll g_dll;

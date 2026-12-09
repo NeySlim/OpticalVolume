@@ -1,0 +1,186 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="OpticalVolume.Vues.VueCarte"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+
+    <StackPanel x:Name="RacineCarte">
+        <VisualStateManager.VisualStateGroups>
+            <!-- Couleur de la pastille d'état : le texte porte le sens, la couleur le double (§ 4.5). -->
+            <VisualStateGroup x:Name="Severites">
+                <VisualState x:Name="Neutre" />
+                <VisualState x:Name="Succes">
+                    <VisualState.Setters>
+                        <Setter Target="PastilleFond.Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Information">
+                    <VisualState.Setters>
+                        <Setter Target="PastilleFond.Foreground" Value="{ThemeResource SystemFillColorAttentionBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Avertissement">
+                    <VisualState.Setters>
+                        <Setter Target="PastilleFond.Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Critique">
+                    <VisualState.Setters>
+                        <Setter Target="PastilleFond.Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+
+            <!-- Sous 640 epx de fenêtre, l'interrupteur passe sous le texte (§ 4.2). -->
+            <VisualStateGroup x:Name="Largeurs">
+                <VisualState x:Name="Large" />
+                <VisualState x:Name="Etroite">
+                    <VisualState.Setters>
+                        <Setter Target="ZoneInterrupteur.(Grid.Row)" Value="1" />
+                        <Setter Target="ZoneInterrupteur.(Grid.Column)" Value="1" />
+                        <Setter Target="ZoneInterrupteur.HorizontalAlignment" Value="Left" />
+                        <Setter Target="ZoneInterrupteur.Margin" Value="0,8,0,0" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+
+            <!-- Libellé « Activé / Désactivé » grisé quand l'interrupteur l'est. -->
+            <VisualStateGroup x:Name="Disponibilites">
+                <VisualState x:Name="Disponible" />
+                <VisualState x:Name="Indisponible">
+                    <VisualState.Setters>
+                        <Setter Target="Libelle.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+
+            <!-- Carte autonome, ou ligne dans l'Expander « Autres sorties ». -->
+            <VisualStateGroup x:Name="Presentations">
+                <VisualState x:Name="EnCarte" />
+                <VisualState x:Name="EnLigneEtat">
+                    <VisualState.Setters>
+                        <Setter Target="Tete.Background" Value="Transparent" />
+                        <Setter Target="Tete.BorderThickness" Value="0,1,0,0" />
+                        <Setter Target="Tete.CornerRadius" Value="0" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+
+            <!-- Ligne dépliable « Niveau maximal » accrochée sous la carte (§ 11.1). -->
+            <VisualStateGroup x:Name="Plafonds">
+                <VisualState x:Name="SansPlafond" />
+                <VisualState x:Name="AvecPlafond">
+                    <VisualState.Setters>
+                        <Setter Target="Tete.CornerRadius" Value="4,4,0,0" />
+                        <Setter Target="ExpanderPlafond.Visibility" Value="Visible" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <Grid x:Name="Tete"
+              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+              BorderThickness="1"
+              CornerRadius="{StaticResource ControlCornerRadius}"
+              Padding="16,12,16,12"
+              MinHeight="68"
+              ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <FontIcon Glyph="{x:Bind Carte.Glyphe, Mode=OneWay}" FontSize="20" VerticalAlignment="Center"
+                      AutomationProperties.AccessibilityView="Raw" />
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                <TextBlock Text="{x:Bind Carte.Nom, Mode=OneWay}" Style="{StaticResource BodyTextBlockStyle}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{x:Bind Carte.Appareil, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <Grid ColumnSpacing="6" Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <!-- Pastille façon InfoBar : disque coloré et glyphe inversé. -->
+                    <Grid VerticalAlignment="Top" Margin="0,1,0,0" AutomationProperties.AccessibilityView="Raw">
+                        <FontIcon x:Name="PastilleFond" Glyph="&#xF136;" FontSize="14"
+                                  Foreground="{ThemeResource SystemFillColorNeutralBrush}" />
+                        <FontIcon Glyph="{x:Bind Carte.GlypheEtat, Mode=OneWay}" FontSize="14"
+                                  Foreground="{ThemeResource TextFillColorInverseBrush}" />
+                    </Grid>
+                    <TextBlock Grid.Column="1" Text="{x:Bind Carte.TexteEtat, Mode=OneWay}"
+                               Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" />
+                </Grid>
+                <TextBlock Text="{x:Bind Carte.TexteNiveau, Mode=OneWay}" Visibility="{x:Bind Carte.NiveauVisible, Mode=OneWay}"
+                           Style="{StaticResource CaptionTextBlockStyle}" Margin="20,0,0,0"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock Text="{x:Bind Carte.TexteComprendAussi, Mode=OneWay}" Visibility="{x:Bind Carte.ComprendAussiVisible, Mode=OneWay}"
+                           Style="{StaticResource CaptionTextBlockStyle}" Margin="20,0,0,0"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <HyperlinkButton Content="{x:Bind Carte.TexteLien, Mode=OneWay}" Visibility="{x:Bind Carte.LienVisible, Mode=OneWay}"
+                                 Click="Lien_Click" Padding="0" Margin="20,2,0,0" FontSize="12" />
+            </StackPanel>
+
+            <StackPanel x:Name="ZoneInterrupteur" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="Libelle" Text="{x:Bind Carte.LibelleInterrupteur, Mode=OneWay}" VerticalAlignment="Center"
+                           Style="{StaticResource BodyTextBlockStyle}" Margin="0,0,12,0"
+                           AutomationProperties.AccessibilityView="Raw" />
+                <Grid MinWidth="40" VerticalAlignment="Center">
+                    <ToggleSwitch x:Name="Interrupteur"
+                                  IsOn="{x:Bind Carte.EstActivee, Mode=OneWay}"
+                                  IsEnabled="{x:Bind Carte.PeutBasculer, Mode=OneWay}"
+                                  Visibility="{x:Bind Carte.PasOccupee, Mode=OneWay}"
+                                  Toggled="Interrupteur_Toggled"
+                                  OnContent="" OffContent="" MinWidth="0" Margin="0,0,-12,0"
+                                  AutomationProperties.Name="{x:Bind Carte.NomAccessible, Mode=OneWay}"
+                                  AutomationProperties.HelpText="{x:Bind Carte.TexteEtat, Mode=OneWay}" />
+                    <ProgressRing IsActive="{x:Bind Carte.Occupee, Mode=OneWay}" Width="20" Height="20"
+                                  HorizontalAlignment="Center" />
+                </Grid>
+            </StackPanel>
+        </Grid>
+
+        <Expander x:Name="ExpanderPlafond"
+                  Visibility="Collapsed"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Stretch"
+                  CornerRadius="0,0,4,4"
+                  Margin="0,-1,0,0"
+                  AutomationProperties.Name="{x:Bind Carte.TitrePlafond, Mode=OneWay}">
+            <Expander.Header>
+                <Grid Margin="36,0,0,0" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind Carte.TitrePlafond, Mode=OneWay}" Style="{StaticResource BodyTextBlockStyle}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind Carte.TextePlafond, Mode=OneWay}"
+                               Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+            </Expander.Header>
+            <StackPanel Margin="36,0,0,0" Spacing="4">
+                <Slider x:Name="CurseurPlafond"
+                        Minimum="-40" Maximum="0" StepFrequency="0.5" SmallChange="0.5" LargeChange="3"
+                        Value="{x:Bind Carte.ValeurCurseur, Mode=OneWay}"
+                        IsThumbToolTipEnabled="False"
+                        ValueChanged="CurseurPlafond_ValueChanged"
+                        AutomationProperties.Name="{x:Bind Carte.TitrePlafond, Mode=OneWay}"
+                        AutomationProperties.HelpText="{x:Bind Carte.DescriptionPlafond, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind Carte.DescriptionPlafond, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Expander>
+    </StackPanel>
+</UserControl>

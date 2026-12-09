@@ -7,6 +7,7 @@
 #include <cwchar>
 #include <new>
 
+#include "ProductKey.h"
 #include "Trace.h"
 #include "VolumeShared.h"
 
@@ -16,7 +17,9 @@ namespace {
 
 constexpr size_t kIdChars = 128;
 constexpr size_t kGuidChars = 40;
-constexpr size_t kBodyChars = 1024;
+constexpr size_t kBodyChars = 2048;              // modulePath peut atteindre 3 × MAX_PATH octets
+constexpr size_t kModulePathBytes = MAX_PATH * 3 + 1;
+constexpr size_t kKeyPathChars = 600;
 
 // Journal de diagnostic : nombre d'événements consignés au plus, et points de bilan du
 // traitement après le verrouillage (délais réels, non divisés par OPTICALVOLUME_FAST_TIMERS).
@@ -190,13 +193,30 @@ public:
     explicit Worker(WorkerContext& ctx) : m_ctx(ctx), m_shared(*ctx.shared)
     {
         InitStatusPaths();
+        InitModulePath();
+        // Événement de RegNotifyChangeKeyValue (auto-réinitialisé). Sans lui, le plafond
+        // est relu à chaque nouvel essai au lieu d'être surveillé.
+        m_ceilingEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!m_ceilingEvent) LogError(L"CreateEventW (plafond)", HRESULT_FROM_WIN32(GetLastError()));
     }
+
+    ~Worker()
+    {
+        CloseCeiling();
+    }
+
+    Worker(const Worker&) = delete;
+    Worker& operator=(const Worker&) = delete;
 
     void Run()
     {
         const Timings& timings = GetTimings();
         const ULONGLONG t0 = m_ctx.lockTick;
-        const HANDLE handles[2] = { m_shared.stopEvent, m_shared.wakeEvent };
+        // Le plafond est lu avant tout : une valeur publiée ensuite le reçoit déjà.
+        RefreshCeiling(GetTickCount64());
+
+        const HANDLE handles[3] = { m_shared.stopEvent, m_shared.wakeEvent, m_ceilingEvent };
+        const DWORD handleCount = m_ceilingEvent ? 3 : 2;
 
         // Instance amorcée par le cache : le gain de départ n'est pas confirmé, lecture
         // immédiate au lieu d'attendre une notification.
@@ -224,9 +244,17 @@ public:
                         m_shared.seededFromCache.load() != 0 ? 1 : 0);
         }
 
+        bool ceilingSignaled = false;
         for (;;)
         {
             const ULONGLONG now = GetTickCount64();
+
+            // Plafond : changement signalé par le registre, ou nouvel essai d'ouverture.
+            if (ceilingSignaled || (m_ceilingRetryAt != 0 && now >= m_ceilingRetryAt))
+            {
+                ceilingSignaled = false;
+                RefreshCeiling(now);
+            }
 
             // 1-2. Pas de notification dans le délai initial : lecture directe.
             if (!initialDone && now >= initialAt)
@@ -282,6 +310,7 @@ public:
             if (!checkpoint1Done) next = Min(next, checkpoint1At);
             if (!checkpoint2Done) next = Min(next, checkpoint2At);
             if (statusPending) next = Min(next, m_lastWriteTick + timings.statusMinIntervalMs);
+            if (m_ceilingRetryAt != 0) next = Min(next, m_ceilingRetryAt);
 
             DWORD timeout = INFINITE;
             if (next != ~0ull)
@@ -291,8 +320,9 @@ public:
                 timeout = static_cast<DWORD>(wait > 0x7fffffffull ? 0x7fffffffull : wait);
             }
 
-            const DWORD result = WaitForMultipleObjects(2, handles, FALSE, timeout);
+            const DWORD result = WaitForMultipleObjects(handleCount, handles, FALSE, timeout);
             if (result == WAIT_OBJECT_0) break;          // arrêt demandé
+            if (result == WAIT_OBJECT_0 + 2) ceilingSignaled = true;
             if (result == WAIT_FAILED)
             {
                 m_shared.NoteError(HRESULT_FROM_WIN32(GetLastError()));
@@ -313,9 +343,10 @@ public:
         TraceStats(L"arrêt du fil de travail");
     }
 
-    // Libère tous les objets COM (avant CoUninitialize).
+    // Libère tous les objets COM (avant CoUninitialize), la clé et l'événement du plafond.
     void Cleanup()
     {
+        CloseCeiling();
         if (m_callback)
         {
             if (m_volume) m_volume->UnregisterControlChangeNotify(m_callback);
@@ -493,7 +524,149 @@ private:
         m_cacheValid = true;
     }
 
+    // --- Plafond (DESIGN-V2 § 11.1) ----------------------------------------
+
+    // Ouvre Settings\{guid} si besoin, arme la notification, lit CeilingTenthsDb et publie.
+    // Clé absente ou illisible : plafond 0 et nouvel essai après ceilingRetryMs. Rien ici ne
+    // peut bloquer : appels de registre locaux, notification asynchrone.
+    void RefreshCeiling(ULONGLONG now)
+    {
+        m_ceilingRetryAt = 0;
+        if (m_ctx.endpointGuid[0] == L'\0') return; // sortie inconnue : pas de clé, plafond 0
+
+        const ULONGLONG retryAt = now + GetTimings().ceilingRetryMs;
+        LONG result = ERROR_SUCCESS;
+        if (!m_ceilingKey)
+        {
+            HKEY key = nullptr;
+            result = OpenSettingsKey(m_ctx.endpointGuid, KEY_QUERY_VALUE | KEY_NOTIFY, &key, m_ceilingKeyPath,
+                                     ARRAYSIZE(m_ceilingKeyPath));
+            if (result != ERROR_SUCCESS)
+            {
+                ApplyCeiling(0, result, kCeilingKeyMissing);
+                m_ceilingRetryAt = retryAt;
+                return;
+            }
+            m_ceilingKey = key;
+        }
+
+        // Armée avant la lecture : un changement fait pendant la lecture n'est pas perdu.
+        bool watching = false;
+        if (m_ceilingEvent)
+        {
+            result = RegNotifyChangeKeyValue(m_ceilingKey, FALSE,
+                                             REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC,
+                                             m_ceilingEvent, TRUE);
+            watching = result == ERROR_SUCCESS;
+            if (!watching && result != m_ceilingNotifyError)
+            {
+                m_ceilingNotifyError = result;
+                trace::LineHr(HRESULT_FROM_WIN32(result), L"#%u fil : RegNotifyChangeKeyValue(%s)",
+                              m_ctx.instanceId, m_ceilingKeyPath);
+            }
+        }
+
+        DWORD tenths = 0;
+        result = ReadStrictDword(m_ceilingKey, kCeilingValue, &tenths);
+        CeilingState state = kCeilingSet;
+        if (result == ERROR_SUCCESS && tenths > kCeilingMaxTenthsDb)
+        {
+            state = kCeilingInvalid;
+            result = ERROR_INVALID_DATA;
+        }
+        else if (result == ERROR_FILE_NOT_FOUND)
+        {
+            state = kCeilingValueMissing; // valeur absente : 0, cas normal
+        }
+        else if (result == ERROR_INVALID_DATATYPE)
+        {
+            state = kCeilingInvalid;
+        }
+        else if (result != ERROR_SUCCESS)
+        {
+            // Clé supprimée ou devenue illisible : refermée, rouverte au prochain essai.
+            state = kCeilingKeyMissing;
+            RegCloseKey(m_ceilingKey);
+            m_ceilingKey = nullptr;
+            watching = false;
+        }
+        ApplyCeiling(state == kCeilingSet ? tenths : 0, result, state);
+        if (!watching) m_ceilingRetryAt = retryAt;
+    }
+
+    enum CeilingState
+    {
+        kCeilingSet,          // valeur valide
+        kCeilingValueMissing, // clé présente, valeur absente
+        kCeilingInvalid,      // type, taille ou bornes incorrects
+        kCeilingKeyMissing,   // clé absente ou illisible
+    };
+
+    // Publie le plafond (et le gain cible) s'il change ; journal à chaque changement d'état.
+    void ApplyCeiling(DWORD tenths, LONG result, CeilingState state)
+    {
+        if (!m_ceilingApplied || tenths != m_shared.ceilingTenthsDb.load())
+        {
+            m_shared.SetCeiling(tenths);
+        }
+        const bool changed = !m_ceilingApplied || tenths != m_ceilingTraced || state != m_ceilingState ||
+                             result != m_ceilingResult;
+        m_ceilingApplied = true;
+        m_ceilingTraced = tenths;
+        m_ceilingState = state;
+        m_ceilingResult = result;
+        if (!changed || !trace::Enabled()) return;
+
+        const wchar_t* path = m_ceilingKeyPath[0] ? m_ceilingKeyPath : L"(clé produit)";
+        switch (state)
+        {
+        case kCeilingSet:
+            trace::Line(L"#%u fil : plafond -%lu.%lu dB (%s dans %s), gain cible %.1f dB", m_ctx.instanceId,
+                        tenths / 10, tenths % 10, kCeilingValue, path, GainDb(m_shared.targetGain.load()));
+            break;
+        case kCeilingValueMissing:
+            trace::Line(L"#%u fil : plafond 0 dB (%s absente de %s)", m_ctx.instanceId, kCeilingValue, path);
+            break;
+        case kCeilingInvalid:
+            trace::Line(L"#%u fil : plafond 0 dB : %s invalide dans %s (REG_DWORD de 0 à %lu attendu, erreur %ld)",
+                        m_ctx.instanceId, kCeilingValue, path, kCeilingMaxTenthsDb, result);
+            break;
+        default:
+            trace::Line(L"#%u fil : plafond 0 dB : %s inaccessible (erreur %ld), nouvel essai dans %lu ms",
+                        m_ctx.instanceId, path, result, GetTimings().ceilingRetryMs);
+            break;
+        }
+    }
+
+    // Ferme la clé (ce qui annule la notification en attente) puis l'événement. Idempotente.
+    void CloseCeiling()
+    {
+        if (m_ceilingKey)
+        {
+            RegCloseKey(m_ceilingKey);
+            m_ceilingKey = nullptr;
+        }
+        if (m_ceilingEvent)
+        {
+            CloseHandle(m_ceilingEvent);
+            m_ceilingEvent = nullptr;
+        }
+    }
+
     // --- Fichier d'état ---------------------------------------------------
+
+    // Chemin de la DLL chargée (GetModuleFileNameW, hors DllMain), en UTF-8 pour le fichier
+    // d'état : identique, pour un chemin ASCII, à la valeur ModulePath du registre.
+    void InitModulePath()
+    {
+        strcpy_s(m_modulePath, "?");
+        wchar_t path[MAX_PATH] = {};
+        const DWORD len = m_ctx.module ? GetModuleFileNameW(m_ctx.module, path, MAX_PATH) : 0;
+        if (len == 0 || len >= MAX_PATH) return;
+        const int bytes = WideCharToMultiByte(CP_UTF8, 0, path, -1, m_modulePath, static_cast<int>(sizeof(m_modulePath)),
+                                              nullptr, nullptr);
+        if (bytes <= 0) strcpy_s(m_modulePath, "?");
+    }
 
     void InitStatusPaths()
     {
@@ -529,6 +702,10 @@ private:
         const float gain = m_shared.targetGain.load();
         char gainDb[32];
         FormatFloat(gain > 0.0f ? 20.0f * log10f(gain) : -INFINITY, 1, gainDb, sizeof(gainDb));
+        // Plafond en dB, une décimale : "0.0" sans plafond, sinon "-6.0" (dixièmes exacts).
+        const uint32_t tenths = m_shared.ceilingTenthsDb.load();
+        char ceilingDb[32];
+        _snprintf_s(ceilingDb, _TRUNCATE, "%s%u.%u", tenths ? "-" : "", tenths / 10, tenths % 10);
 
         const int written = _snprintf_s(body, size, _TRUNCATE,
             "format=1\r\n"
@@ -544,16 +721,19 @@ private:
             "scalar=%s\r\n"
             "muted=%u\r\n"
             "targetGainDb=%s\r\n"
+            "ceilingDb=%s\r\n"
             "sampleRate=%u\r\n"
             "channels=%u\r\n"
             "locked=%u\r\n"
-            "lastError=0x%08X\r\n",
+            "lastError=0x%08X\r\n"
+            "modulePath=%s\r\n"
+            "moduleVersion=%s\r\n",
             GetCurrentProcessId(), loaded, m_ctx.initStruct, endpointId,
             VolumeSourceName(static_cast<VolumeSource>(m_shared.source.load())),
             m_shared.notificationsReceived.load(), m_shared.callbackRegistered.load(),
-            masterDb, maxDb, scalar, m_shared.muted.load(), gainDb,
+            masterDb, maxDb, scalar, m_shared.muted.load(), gainDb, ceilingDb,
             m_shared.sampleRate.load(), m_shared.channels.load(), m_shared.locked.load(),
-            static_cast<unsigned int>(m_shared.lastError.load()));
+            static_cast<unsigned int>(m_shared.lastError.load()), m_modulePath, kVersionString);
         if (written < 0) body[0] = '\0';
     }
 
@@ -649,6 +829,19 @@ private:
     ULONGLONG m_lastWriteTick = 0;
     HRESULT m_lastStatusError = S_OK;
     uint32_t m_tracedReads = 0;
+    char m_modulePath[kModulePathBytes] = {};
+
+    // Plafond : clé Settings\{guid} ouverte (ou nulle), événement de notification, échéance
+    // du prochain essai (0 = aucun), dernier état publié et consigné.
+    HKEY m_ceilingKey = nullptr;
+    HANDLE m_ceilingEvent = nullptr;
+    ULONGLONG m_ceilingRetryAt = 0;
+    wchar_t m_ceilingKeyPath[kKeyPathChars] = {};
+    bool m_ceilingApplied = false;
+    DWORD m_ceilingTraced = 0;
+    CeilingState m_ceilingState = kCeilingValueMissing;
+    LONG m_ceilingResult = ERROR_SUCCESS;
+    LONG m_ceilingNotifyError = ERROR_SUCCESS;
 };
 
 void RunWorker(WorkerContext& ctx)

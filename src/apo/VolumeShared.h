@@ -32,6 +32,7 @@ struct Timings
     DWORD fallbackGainDelayMs;
     DWORD statusMinIntervalMs;
     DWORD cacheMaxAgeMs;
+    DWORD ceilingRetryMs;
 };
 
 void InitTimingsFromEnvironment(); // appelée une fois depuis DllMain
@@ -86,6 +87,10 @@ public:
     void PublishFallbackIfNothing();
     // Gain de départ repris du cache de processus (ne compte pas comme valeur reçue).
     void SeedFromCache(float gain);
+    // Plafond de la sortie (DESIGN-V2 § 11.1) en dixièmes de dB d'atténuation, déjà validé
+    // (0 à kCeilingMaxTenthsDb ; toute autre valeur est ramenée à 0). Republie aussitôt le
+    // gain cible. Appelée par le fil de travail seulement.
+    void SetCeiling(uint32_t tenthsDb);
 
     // Demande au fil de travail de relire les dB via IAudioEndpointVolume.
     void RequestRead(VolumeSource source);
@@ -94,8 +99,13 @@ public:
     void NoteError(HRESULT hr);
     void Wake();
 
-    // Gain cible linéaire 0..1, lu par APOProcess.
+    // Gain cible linéaire 0..1, lu par APOProcess. Plafond compris (§ 11.1) : seul ce champ
+    // est lu par le temps réel, qui suit la cible avec la rampe habituelle.
     std::atomic<float> targetGain{ 0.0f };
+    // Plafond : gain linéaire 10^(-X/20) multiplié au moment de publier, et sa valeur en
+    // dixièmes de dB (fichier d'état). 1.0 / 0 tant que le fil n'a rien lu.
+    std::atomic<float> ceilingGain{ 1.0f };
+    std::atomic<uint32_t> ceilingTenthsDb{ 0 };
     // 0 = aucune valeur, 1 = valeur réelle, 2 = gain de secours.
     std::atomic<uint32_t> known{ 0 };
     std::atomic<uint32_t> seededFromCache{ 0 };
@@ -137,9 +147,14 @@ private:
     VolumeShared& operator=(const VolumeShared&) = delete;
 
     void StoreRealGain(float gain);
+    // Recalcule targetGain à partir de known, du dernier gain réel (ou du secours) et du
+    // plafond, puis vérifie que rien n'a changé entre-temps (sinon recommence, nombre
+    // d'essais borné). Sans verrou : appelable depuis le fil de notification.
+    void RefreshTarget();
 
     std::atomic<long> m_ref{ 1 };
-    std::atomic<float> m_lastRealGain{ 0.0f };
+    std::atomic<float> m_lastRealGain{ 0.0f };   // gain réel sans plafond
+    std::atomic<float> m_fallbackLimit{ 1.0f };  // borne du secours (gain amorcé par le cache)
     std::atomic<float> m_seedGain{ 0.0f };
     std::atomic<uint32_t> m_pendingRead{ static_cast<uint32_t>(VolumeSource::None) };
 };

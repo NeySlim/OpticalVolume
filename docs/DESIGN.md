@@ -2,6 +2,12 @@
 
 Version du document : 3 (2026-12-09). Statut : référence pour l'implémentation v1.0.0. Les sections 17 et 18 listent les changements apportés après relecture puis après le premier essai réel ; la plus récente l'emporte.
 
+> **Version 2.** [`DESIGN-V2.md`](DESIGN-V2.md) l'emporte sur ce document pour l'interface,
+> l'installation, la désinstallation, le moteur de configuration, le journal de diagnostic
+> et la compilation. Les sections 8 (sauf 8.2 à 8.4), 9, 10, 11 et 13.3 sont remplacées ;
+> elles portent un renvoi. Ce document reste la référence pour le module audio (sections 3
+> à 7, 12 et 13.1–13.2, avec les sections 17 et 18).
+
 Ce document est la source de vérité. Les trois agents de code s'y conforment. Toute
 modification d'une interface figée (section 12) passe par une mise à jour de ce
 document, pas par un accord entre agents.
@@ -644,6 +650,13 @@ de MMDevices).
 
 ## 8. Enregistrement et installation
 
+> **v2 :** les fichiers sont posés par l'installeur Inno Setup et le module est enregistré
+> par le moteur (`OpticalVolumeMoteur.exe /register`) : voir DESIGN-V2 § 3.1, § 3.3, § 3.5
+> et § 7. Le module est installé dans `Module\<version>-<sha8>\` et n'est plus remplacé en
+> place ; 8.1 et les séquences d'auto-installation de 8.5 ne s'appliquent plus. Les clés COM
+> (8.2), les clés propres (8.3, complétées par DESIGN-V2 § 3.3.1 et § 11) et l'écriture
+> dans FxProperties (8.4) restent valables.
+
 ### 8.1 Fichiers installés
 
 ```
@@ -810,140 +823,23 @@ Premiers secours sans droits admin : Paramètres > Son > la sortie > Améliorati
 
 ## 9. Appli de configuration
 
-### 9.1 Technologie : C# WinForms sur .NET Framework 4.8, compilé par csc
-
-| Critère | C# WinForms / .NET 4.8 / csc | C++ Win32 |
-|---|---|---|
-| Dépendance à l'exécution | .NET 4.8, intégré à Windows 10 1903+ et 11 | aucune (CRT statique) |
-| Outil de compilation | `csc.exe` présent dans Windows, sans SDK | MSVC + SDK (déjà requis pour la DLL) |
-| Coût de l'interface (liste, boutons, dialogues) | faible | élevé (ListView, messages, mise en page à la main) |
-| Interop audio COM | déjà écrite et validée dans le prototype | native |
-| Registre, ACL, services, privilèges | `Microsoft.Win32`, `System.Security.AccessControl`, `System.ServiceProcess` | API Win32 directes |
-| Langage | C# 5 seulement (pas d'interpolation, pas de `?.`, pas de `nameof`) | C++17 |
-| Un seul fichier | oui, DLL et scripts en ressources (`/resource`) | oui, ressources RCDATA |
-
-Décision : **C# WinForms**, interface construite en code (pas de concepteur, pas de
-.resx), `/platform:x64` pour garantir la vue 64 bits du registre (et `RegistryView.Registry64`
-explicite malgré tout). Manifeste : `asInvoker`, `dpiAware`/`PerMonitorV2`, Windows 10/11
-`supportedOS`. Fichiers sources en UTF-8, compilés avec `/codepage:65001`.
-
-### 9.2 Embarquement de la DLL
-
-Ressources de l'assembly (noms figés) :
-`OpticalVolume.OpticalVolumeApo.dll`, `OpticalVolume.Retirer-OpticalVolume.ps1`,
-`OpticalVolume.Retirer-OpticalVolume.cmd`. Extraction à l'installation uniquement (jamais
-dans `%TEMP%` pour l'exécuter).
-
-### 9.3 Élévation
-
-L'interface tourne sans élévation (lecture du registre et de l'état : droits
-utilisateur suffisent). Chaque action privilégiée relance l'exe lui-même avec
-`ProcessStartInfo { Verb = "runas", UseShellExecute = true }` et un verbe de ligne de
-commande ; l'interface attend la fin et lit le code de sortie. Refus UAC
-(`Win32Exception.NativeErrorCode == 1223`) → message « Action annulée. ». Boutons
-concernés marqués du bouclier (`BCM_SETSHIELD`, `FlatStyle.System`).
-
-Ligne de commande (figée) :
-
-```
-OpticalVolume.exe                                   interface
-OpticalVolume.exe /install {guid} [{guid}…] [/replace]
-OpticalVolume.exe /remove {guid} [{guid}…]
-OpticalVolume.exe /uninstall [/quiet]
-OpticalVolume.exe /restart-audio
-Option préfixe pour toutes : /simulate <dossier>    (9.5, pas d'élévation)
-```
-
-Codes de sortie : 0 succès ; 1 erreur inattendue ; 2 emplacement EFX occupé par un autre
-effet (sans `/replace`) ; 3 clé composite EFX présente ; 4 sortie introuvable ou GUID
-invalide ; 5 accès refusé ; 8 échec du redémarrage du service audio ; 9 arguments
-invalides. Le détail va dans le journal (`aaaa-mm-jjThh:mm:ssZ [verbe] message`, UTF-8).
-Instance unique de l'interface : mutex `Local\OpticalVolume.Config`.
-
-### 9.4 Détection des sorties
-
-- Énumération : `IMMDeviceEnumerator.EnumAudioEndpoints(eRender=0, DEVICE_STATEMASK_ALL=0xF)`.
-  Pour chaque `IMMDevice` : `GetId`, `GetState`. Noms lus dans
-  `…\Render\{guid}\Properties` (lecture utilisateur autorisée, méthode du prototype) :
-  `{a45c254e-df1c-4efd-8020-67d146a850e0},2` (nom de la sortie), `{b3f8fa53-0004-438e-9003-51a46e139bfc},6`
-  (périphérique), `{b3f8fa53-…},2` (ID matériel, pour regrouper les sorties d'un même
-  adaptateur par `VID_xxxx&PID_xxxx`), `{1da5d803-…},5` (améliorations désactivées si = 1).
-- Volume matériel (sorties actives seulement) : `Activate(IAudioEndpointVolume)` puis
-  `QueryHardwareSupport` ; bit `0x1` = volume matériel ; `GetVolumeRange` pour la plage.
-  Sortie non active → « Inconnu ».
-- Effets présents : `,5`, `,6`, `,7` de `FxProperties`, traduits par
-  `AudioEngine\AudioProcessingObjects\{clsid}\FriendlyName`.
-- État du module : notre CLSID en `,7` → installé ; puis fichier d'état
-  `%ProgramData%\OpticalVolume\Etat\{guid}.txt` : `updatedUtc` récent et `locked=1` →
-  actif.
-- On ne dépend pas de l'ACL permissive observée (2) : l'écriture passe toujours par le
-  processus élevé.
-
-### 9.5 Mode simulation (pour les tests sans droits)
-
-`/simulate <dossier>` : toutes les écritures registre vont sous
-`HKCU\Software\OpticalVolumeSimulation\HKLM\<même chemin que sous HKLM>` ; avant de
-modifier une sortie, ses valeurs réelles de `FxProperties` (lecture seule) sont copiées
-dans l'arbre simulé si celui-ci ne les contient pas encore. Fichiers sous
-`<dossier>\ProgramFiles\OpticalVolume` et `<dossier>\ProgramData\OpticalVolume`. Pas
-d'élévation, pas de service, pas d'ACL, pas d'entrée Uninstall réelle. Mêmes codes de
-sortie. C'est la seule façon de tester l'installation sans administrateur.
-
-### 9.6 Écrans et libellés
-
-Fenêtre principale, titre : **« OpticalVolume — volume Windows sur sortie optique »**.
-
-- Texte d'en-tête : « Choisissez la sortie audio sur laquelle le curseur de volume de
-  Windows doit agir. Les sorties à volume matériel sont celles que Windows ne règle pas
-  lui-même. »
-- Liste (ListView détails, sélection simple), colonnes : « Sortie », « Périphérique »,
-  « État » (Active / Désactivée / Absente / Débranchée), « Volume matériel » (« Oui
-  (-64 à 0 dB) » / « Non » / « Inconnu »), « OpticalVolume » (« Installé — actif » /
-  « Installé — inactif » / « Non installé » / « Emplacement occupé : <nom> »).
-  Lignes à volume matériel en gras.
-- Case : « Afficher les sorties absentes ou désactivées » (décochée par défaut).
-- Cadre « Détails » de la sortie sélectionnée : « Identifiant : … », « Effets Windows :
-  flux <nom|aucun>, mode <nom|aucun>, sortie <nom|aucun> », « Améliorations audio :
-  activées|désactivées », « Module : chargé depuis 10:35, volume reçu par notification
-  Windows » (selon `volumeSource` : notification2/notification1 → « par notification
-  Windows », initialRead → « lu au démarrage », callback → « par rappel de repli »,
-  fallback → « inconnu, atténuation de secours -30 dB ») ou « Module : pas encore chargé
-  (redémarrez le service audio) », « Volume : -23 dB » / « Sourdine ».
-- Boutons : « Installer sur cette sortie », « Retirer de cette sortie », « Redémarrer le
-  service audio », « Actualiser », « Tout désinstaller… », « Enregistrer le script de
-  secours… », « Fermer ».
-
-Dialogues (texte exact) :
-
-- Sortie sans volume matériel : « Cette sortie n'a pas de volume matériel : Windows
-  règle déjà son volume. Installer OpticalVolume dessus appliquerait le volume deux fois.
-  Installer quand même ? » (Oui/Non, défaut Non).
-- Emplacement occupé : « L'emplacement « effet de sortie » est déjà utilisé par
-  « {nom} ». OpticalVolume peut le remplacer : l'effet actuel sera sauvegardé et remis en
-  place quand vous retirerez OpticalVolume. Remplacer ? »
-- Clé composite : « Cette sortie utilise une liste d'effets composée que OpticalVolume ne
-  sait pas modifier sans risque. Installation annulée. »
-- Autres sorties du même adaptateur : « {n} autre(s) sortie(s) du même adaptateur
-  existent (adaptateur branché sur un autre port USB). Installer aussi OpticalVolume
-  dessus ? »
-- Prototype détecté : « Equalizer APO ou le programme VolumeOptique semble actif sur
-  cette sortie. Arrêtez VolumeOptique.exe et retirez Equalizer APO de cette sortie
-  (Device Selector), sinon le volume sera appliqué deux fois. »
-- Améliorations désactivées : « Les améliorations audio sont désactivées pour cette
-  sortie : Windows n'exécutera pas OpticalVolume. Activez-les dans Paramètres > Système >
-  Son > {sortie} > Améliorations audio. »
-- Après installation : « OpticalVolume est installé sur « {sortie} ». Il sera actif après
-  le redémarrage du service audio (le son sera coupé quelques secondes). Redémarrer le
-  service audio maintenant ? »
-- Tout désinstaller : « OpticalVolume va être retiré de toutes les sorties, le service
-  audio redémarré et les fichiers supprimés. Les sauvegardes restent dans
-  C:\ProgramData\OpticalVolume. Continuer ? »
-- Erreur : « L'opération a échoué (code {n}) : {message}. Détails dans
-  C:\ProgramData\OpticalVolume\Journal\opticalvolume.log. »
+> **v2 :** l'appli de configuration WinForms de la v1 (`src/config`) est supprimée (elle
+> reste dans l'historique git). Elle est remplacée par :
+>
+> - l'appli WinUI 3 `OpticalVolume.exe`, sans élévation (DESIGN-V2 § 4, lecture de l'état § 3.4) ;
+> - le moteur sans interface `OpticalVolumeMoteur.exe`, élevé à la demande (DESIGN-V2 § 3.3 :
+>   ligne de commande, codes de sortie, résultat JSON, journal, simulation) ;
+> - l'installeur Inno Setup (DESIGN-V2 § 7).
+>
+> La détection des sorties (ancien 9.4) et le mode simulation (ancien 9.5) sont repris par
+> le moteur et par l'appli : DESIGN-V2 § 3.4, § 6.1 (`src/commun`) et § 8.
 
 ---
 
 ## 10. Arborescence du dépôt
+
+> **v2 :** arborescence remplacée par DESIGN-V2 § 6.1 (`src/moteur`, `src/commun`, `src/app`,
+> `installer`, `assets/logo`, `tests/Logique`, `version.txt`, `global.json`).
 
 ```
 OpticalVolume/
@@ -981,6 +877,11 @@ Sorties de compilation : `build\x64\Release\` (ou `Debug`) et objets dans
 ---
 
 ## 11. Compilation
+
+> **v2 :** `build.ps1` est décrit par DESIGN-V2 § 6.5 à 6.7 et par le README (cibles Apo,
+> Bench, Moteur, App, Logique, Installer, Logo, Capture ; version unique tirée de `version.txt`).
+> Les commandes du module et du banc ci-dessous restent valables, avec en plus
+> `/DOV_VERSION_STRING=\"x.y.z\"` pour cl et `/d OV_VER_MAJOR=…` pour rc.
 
 ### 11.1 `build.ps1` (PowerShell 5.1, UTF-8 avec BOM)
 
@@ -1028,19 +929,8 @@ cl /nologo /std:c++17 /permissive- /W4 /O2 /MT /EHsc /utf-8 /DUNICODE /D_UNICODE
    /link ole32.lib oleaut32.lib uuid.lib advapi32.lib
 ```
 
-Appli :
-
-```
-%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe
-   /platform:x64 /optimize+ /codepage:65001 /win32manifest:src\config\app.manifest
-   /out:build\x64\Release\OpticalVolume.exe
-   /reference:System.dll /reference:System.Drawing.dll
-   /reference:System.Windows.Forms.dll /reference:System.ServiceProcess.dll
-   /resource:build\x64\Release\OpticalVolumeApo.dll,OpticalVolume.OpticalVolumeApo.dll
-   /resource:secours\Retirer-OpticalVolume.ps1,OpticalVolume.Retirer-OpticalVolume.ps1
-   /resource:secours\Retirer-OpticalVolume.cmd,OpticalVolume.Retirer-OpticalVolume.cmd
-   src\config\*.cs
-```
+L'ancienne commande csc de l'appli WinForms est supprimée ; le moteur v2 est compilé
+par csc selon DESIGN-V2 § 6.5.
 
 ---
 

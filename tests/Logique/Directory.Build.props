@@ -1,0 +1,7 @@
+<Project>
+  <!-- Objets et sorties intermédiaires hors de tests\ : tout ce qui est produit va dans build\. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)..\..\build\obj\logique\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)..\..\build\bin\logique\</BaseOutputPath>
+  </PropertyGroup>
+</Project>

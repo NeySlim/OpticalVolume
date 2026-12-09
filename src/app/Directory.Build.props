@@ -1,0 +1,7 @@
+<Project>
+  <!-- Objets et sorties intermédiaires hors de src\ : tout ce qui est produit va dans build\. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)..\..\build\obj\app\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)..\..\build\bin\app\</BaseOutputPath>
+  </PropertyGroup>
+</Project>
