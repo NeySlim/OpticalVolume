@@ -50,12 +50,10 @@ utilise le .NET Framework 4.8 intégré à Windows.
 
 ## Installation
 
-1. **Si la version 1 est installée**, la désinstaller d'abord (Paramètres > Applications >
-   OpticalVolume) : la version 2 ne reprend pas une installation de la version 1.
-2. Lancer `OpticalVolume-2.0.0-setup.exe` et accepter la demande d'autorisation.
-3. Cliquer « Installer ». Il n'y a ni choix de dossier ni options : OpticalVolume
+1. Lancer `OpticalVolume-2.0.0-setup.exe` et accepter la demande d'autorisation.
+2. Cliquer « Installer ». Il n'y a ni choix de dossier ni options : OpticalVolume
    s'installe toujours dans `C:\Program Files\OpticalVolume`.
-4. Sur la page de fin, « Ouvrir OpticalVolume » lance l'appli.
+3. Sur la page de fin, « Ouvrir OpticalVolume » lance l'appli.
 
 L'installeur n'active OpticalVolume sur aucune sortie : c'est un choix fait dans l'appli.
 

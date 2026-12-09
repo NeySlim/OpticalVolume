@@ -164,7 +164,6 @@ internal sealed class SourceReelle : ISourceEtat, IDisposable
                 + (a.EstAJour(e.DemarrageWindowsUtc) ? string.Empty : " (antérieur au démarrage : ignoré)"));
         }
         t.AppendLine("OPTICALVOLUME_TRACE (environnement système) : " + (VariableTraceSysteme() ?? "absente"));
-        t.AppendLine("VolumeOptique.exe : " + (LecteurEtat.PrototypeEnCours() ? "en cours d'exécution" : "non"));
         if (lecteur.ErreurCoreAudio != null)
         {
             t.AppendLine("Core Audio : " + lecteur.ErreurCoreAudio);

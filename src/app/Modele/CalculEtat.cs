@@ -50,8 +50,6 @@ internal sealed class EntreeSortie
     /// <summary>Plafond lu dans Settings\{guid} (dixièmes de dB, 0 à 400).</summary>
     public int PlafondDixiemes;
     public bool ParDefaut;
-    /// <summary>Equalizer APO et VolumeOptique agissent encore sur cette sortie (§ 4.6, IbPrototype).</summary>
-    public bool Prototype;
 
     public bool Presente => EtatAppareil == 1;
 }
@@ -61,7 +59,7 @@ internal sealed class EntreeEtat
 {
     public List<EntreeSortie> Sorties = new List<EntreeSortie>();
     public EtatProduit Produit = new EtatProduit();
-    /// <summary>Le fichier du module (ModulePath, ou InprocServer32 à défaut) existe.</summary>
+    /// <summary>Le fichier du module (ModulePath) existe.</summary>
     public bool ModuleFichierPresent;
     /// <summary>Démarrage de Windows : un Pending antérieur est ignoré (§ 3.3.1).</summary>
     public DateTime DemarrageWindowsUtc;
@@ -331,20 +329,12 @@ internal sealed class CalculEtat
         }
 
         var cartes = new List<(DonneesCarte Carte, bool ParDefaut)>();
-        var prototypes = new List<string>();
         bool ancienneVersion = false;
         foreach (List<Membre> groupe in groupes)
         {
             DonneesCarte carte = Carte(groupe, out bool parDefaut);
             cartes.Add((carte, parDefaut));
             ancienneVersion |= carte.Etat == EtatSortie.AncienneVersion;
-            foreach (Membre m in groupe)
-            {
-                if (m.Sortie.Prototype)
-                {
-                    prototypes.Add(m.Sortie.Nom ?? m.Sortie.Guid);
-                }
-            }
         }
 
         // Ordre stable : sortie par défaut en tête, puis par nom (et clé, pour départager).
@@ -371,7 +361,6 @@ internal sealed class CalculEtat
             Cartes = liste,
             AttenteRedemarrage = AttenteGlobale(e) || ancienneVersion,
             ModuleAbsent = !e.ModuleFichierPresent,
-            SortiesPrototype = prototypes,
             CartesEffacees = effacees,
             DossierConserve = e.Produit.Conserve ? e.DossierConserve : null,
             SuiviActive = e.Produit.FollowEnabled,

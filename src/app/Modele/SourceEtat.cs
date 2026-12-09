@@ -111,8 +111,6 @@ public sealed class InstantaneEtat
     // InfoBars globales (§ 4.6)
     public bool AttenteRedemarrage { get; init; }          // IbAttente
     public bool ModuleAbsent { get; init; }                // IbModuleAbsent
-    /// <summary>Noms des sorties où le prototype agit encore (IbPrototype), vide sinon.</summary>
-    public IReadOnlyList<string> SortiesPrototype { get; init; } = Array.Empty<string>();
     /// <summary>Cartes dont le réglage a été effacé par Windows (IbEfface).</summary>
     public IReadOnlyList<DonneesCarte> CartesEffacees { get; init; } = Array.Empty<DonneesCarte>();
     /// <summary>Dossier Conserve si une désinstallation partielle a eu lieu (IbConserve), sinon null.</summary>

@@ -126,11 +126,6 @@ public sealed partial class FenetrePrincipale : Window, IInterfaceUtilisateur
         {
             await CapturerAsync();
         }
-        else if (options.Desinstaller)
-        {
-            // Ancien raccourci v1 (/uninstall) : dialogue Désinstaller directement (§ 4.8).
-            await Vue.DesinstallerAsync();
-        }
     }
 
     /// <summary>Dialogue à rendre pour --dialog, sur la première carte qui s'y prête.</summary>

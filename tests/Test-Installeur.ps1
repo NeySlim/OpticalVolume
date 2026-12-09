@@ -124,7 +124,6 @@ $expected = @(
 foreach ($e in $expected) {
     Assert-True ($text.Contains($e[0])) $e[1] "attendu : $($e[0])"
 }
-Assert-True (-not $text.Contains('OpticalVolume.Config')) 'pas de mutex de la v1 (pas de migration, § 12)'
 Assert-True (-not $text.Contains('RegDeleteKeyIncludingSubkeys')) 'aucune suppression de clé de registre par Inno'
 # Une ligne de [Code] qui commence par « [ » serait prise pour une section par ISCC.
 $codePart = ''

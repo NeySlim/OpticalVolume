@@ -7,7 +7,9 @@
 
     <StackPanel x:Name="RacineCarte">
         <VisualStateManager.VisualStateGroups>
-            <!-- Couleur de la pastille d'état : le texte porte le sens, la couleur le double (§ 4.5). -->
+            <!-- Couleur de la pastille d'état : le texte porte le sens, la couleur le double (§ 4.5).
+                 Information en couleur de texte secondaire, pas d'accentuation : une accentuation
+                 rouge la ferait passer pour une erreur. -->
             <VisualStateGroup x:Name="Severites">
                 <VisualState x:Name="Neutre" />
                 <VisualState x:Name="Succes">
@@ -17,7 +19,7 @@
                 </VisualState>
                 <VisualState x:Name="Information">
                     <VisualState.Setters>
-                        <Setter Target="PastilleFond.Foreground" Value="{ThemeResource SystemFillColorAttentionBrush}" />
+                        <Setter Target="PastilleFond.Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                     </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="Avertissement">

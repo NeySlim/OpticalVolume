@@ -208,9 +208,8 @@ namespace OpticalVolume
             Acl.SecureDirectory(ctx, ctx.BackupDir, false);
             Journal.Write("dossiers de données et ACL en place dans " + ctx.ProgramDataDir);
 
-            // Ancien chemin du module : ModulePath (v2) ou, à défaut, InprocServer32 (v1).
-            EtatProduit before = EtatProduit.Lire(ctx);
-            string previous = !string.IsNullOrEmpty(before.ModulePath) ? before.ModulePath : before.InprocServerPath;
+            // Chemin du module enregistré avant cette mise à jour (null à la première installation).
+            string previous = EtatProduit.Lire(ctx).ModulePath;
 
             // 2. Clés COM et AudioProcessingObjects (DESIGN.md 8.2).
             WriteComRegistration(ctx, dll);
@@ -229,26 +228,13 @@ namespace OpticalVolume
             // 4. Copie durable du script de secours.
             CopyRescue(ctx, r);
 
-            // 5. Sorties déjà installées : changement de module en attente, Settings\{guid}, et
-            //    AdapterKey/DeviceName pour le suivi (sorties installées par la v1).
+            // 5. Sorties déjà installées : changement de module en attente.
             EtatProduit after = EtatProduit.Lire(ctx);
             if (after.Endpoints.Count > 0 && !SamePath(previous, dll))
             {
                 WritePending(ctx, RegistryNames.PendingModule, RegistryNames.PendingModuleAction);
                 r.RestartAudioRecommended = true;
                 Journal.Write(after.Endpoints.Count + " sortie(s) installée(s) : nouveau module chargé au prochain redémarrage du son");
-            }
-            foreach (string g in after.Endpoints)
-            {
-                try
-                {
-                    ctx.SecureSettingsKey(g);
-                    CompleteEndpointKey(ctx, g);
-                }
-                catch (Exception ex)
-                {
-                    r.Warn(g + " : Settings ou identification de l'adaptateur impossible : " + ex.Message);
-                }
             }
 
             // 6. Tâche planifiée de suivi (§ 11.2).
@@ -783,8 +769,7 @@ namespace OpticalVolume
         // va supprimer. Le module est copié dans Conserve et InprocServer32 repointé.
         static int KeepModule(OvContext ctx, List<string> failed, Resultat r)
         {
-            EtatProduit p = EtatProduit.Lire(ctx);
-            string source = !string.IsNullOrEmpty(p.ModulePath) ? p.ModulePath : p.InprocServerPath;
+            string source = EtatProduit.Lire(ctx).ModulePath;
             string dest = Path.Combine(ctx.ConserveDir, RegistryNames.DllName);
 
             Acl.SecureConserveDirectory(ctx, ctx.ConserveDir);
@@ -842,17 +827,6 @@ namespace OpticalVolume
                         PurgeTree(ctx, d, r);
                         dirs.Add(d);
                     }
-
-                // Ancienne DLL de la v1 et restes *.old-* / *.new-* de la v1.
-                string v1Dll = Path.Combine(ctx.InstallDir, RegistryNames.DllName);
-                if (File.Exists(v1Dll) && !SamePath(v1Dll, modulePath)) DeleteOrSchedule(ctx, v1Dll, r);
-                foreach (string folder in new string[] { ctx.InstallDir, Path.Combine(ctx.InstallDir, RegistryNames.RescueFolder) })
-                {
-                    if (!Directory.Exists(folder)) continue;
-                    foreach (string pattern in new string[] { "*.old-*", "*.new-*" })
-                        foreach (string f in Directory.GetFiles(folder, pattern))
-                            DeleteOrSchedule(ctx, f, r);
-                }
 
                 // Conserve, si le module n'y est plus.
                 if (Directory.Exists(ctx.ConserveDir) && !IsUnder(modulePath, ctx.ConserveDir))

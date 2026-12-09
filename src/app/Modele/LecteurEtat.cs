@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using Microsoft.Win32;
 using OpticalVolume.Services;
@@ -45,7 +44,7 @@ internal sealed class LecteurEtat
             DossierConserve = chemins.ConserveDir,
             CheminJournalMoteur = chemins.JournalPath,
         };
-        string? module = !string.IsNullOrEmpty(e.Produit.ModulePath) ? e.Produit.ModulePath : e.Produit.InprocServerPath;
+        string? module = e.Produit.ModulePath;
         e.ModuleFichierPresent = !string.IsNullOrEmpty(module) && File.Exists(Environment.ExpandEnvironmentVariables(module));
 
         // 1. Core Audio : toutes les sorties de rendu, volume des actives, sortie par défaut.
@@ -87,7 +86,6 @@ internal sealed class LecteurEtat
         }
 
         // 3. Registre MMDevices, clé produit et fichiers d'état, sortie par sortie.
-        HashSet<string> prototypes = SortiesPrototype();
         var aSuivre = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach ((string guid, string? id, int etat, SortieCoreAudio? audio) in vues)
         {
@@ -97,7 +95,6 @@ internal sealed class LecteurEtat
                 IdComplet = id,
                 EtatAppareil = etat,
                 ParDefaut = string.Equals(guid, defaut, StringComparison.OrdinalIgnoreCase),
-                Prototype = prototypes.Contains(guid),
             };
             try
             {
@@ -175,45 +172,5 @@ internal sealed class LecteurEtat
             return BitConverter.ToInt32(b, 8);
         }
         return -1;
-    }
-
-    /// <summary>
-    /// Ancien prototype (DESIGN.md § 4.4) : sorties qui ont une clé
-    /// HKLM\SOFTWARE\EqualizerAPO\Child APOs\{guid} (toujours lue dans le vrai HKLM).
-    /// </summary>
-    private static HashSet<string> SortiesPrototype()
-    {
-        var resultat = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            using RegistryKey? enfants = OvChemins.OpenRealRead(RegistryNames.EqualizerApoChildKey);
-            if (enfants == null)
-            {
-                return resultat;
-            }
-            foreach (string nom in enfants.GetSubKeyNames())
-            {
-                string? guid = FxEmplacements.GuidOfId(nom);
-                if (guid != null && FxEmplacements.IsValidGuid(guid))
-                {
-                    resultat.Add(guid);
-                }
-            }
-        }
-        catch (Exception)
-        {
-        }
-        return resultat;
-    }
-
-    /// <summary>VolumeOptique.exe tourne (rapport de diagnostic).</summary>
-    public static bool PrototypeEnCours()
-    {
-        Process[] processus = Process.GetProcessesByName(RegistryNames.PrototypeProcessName);
-        foreach (Process p in processus)
-        {
-            p.Dispose();
-        }
-        return processus.Length > 0;
     }
 }

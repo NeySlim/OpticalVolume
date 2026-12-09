@@ -198,10 +198,10 @@ internal static class Program
         Verifier(!f.IsFromModule(@"C:\autre\OpticalVolumeApo.dll"), "modulePath différent → autre module");
         Verifier(f.TryGetFloat("targetGainDb", out float cible) && cible == -29.0f, "targetGainDb en nombre");
 
-        StatusFile v1 = StatusFile.Parse("format=1\nlocked=1\nupdatedUtc=2026-12-09T10:41:17Z\n");
-        Verifier(v1.ModulePath == null && v1.ModuleVersion == null, "module v1 : modulePath et moduleVersion absents");
-        Verifier(!v1.IsFromModule(Module), "module v1 : IsFromModule faux");
-        Egal("none", v1.VolumeSource, "volumeSource absent → none");
+        StatusFile minimal = StatusFile.Parse("format=1\nlocked=1\nupdatedUtc=2026-12-09T10:41:17Z\n");
+        Verifier(minimal.ModulePath == null && minimal.ModuleVersion == null, "fichier minimal : modulePath et moduleVersion absents");
+        Verifier(!minimal.IsFromModule(Module), "fichier minimal : IsFromModule faux");
+        Egal("none", minimal.VolumeSource, "volumeSource absent → none");
 
         StatusFile frais = Fichier();
         Verifier(frais.IsActive, "verrouillé, sans pid, mis à jour à l'instant → actif");
@@ -281,10 +281,10 @@ internal static class Program
         // 4 Emplacement occupé, non installée.
         EntreeSortie s4 = Sortie(4);
         s4.Fx.FxEndpoint = "{11111111-2222-3333-4444-555555555555}";
-        s4.Occupant = "Equalizer APO";
+        s4.Occupant = "Sonic Studio Virtual Mixer";
         DonneesCarte c4 = Seule(Etat(s4));
         Ligne(4, EtatSortie.EmplacementOccupe, Etat(s4), false, true, false);
-        Egal("Equalizer APO", c4.Occupant, "ligne 4 : nom de l'occupant");
+        Egal("Sonic Studio Virtual Mixer", c4.Occupant, "ligne 4 : nom de l'occupant");
         Verifier(c4.IdsCibles.Count == 1, "ligne 4 : la sortie occupée est la cible (avec /replace)");
 
         // 5 En attente du redémarrage du son (activation puis retrait).
@@ -312,7 +312,7 @@ internal static class Program
         Ligne(7, EtatSortie.Active, Etat(s7), true, true, false);
         Verifier(Seule(Etat(s7)).PlafondDisponible, "ligne 7 : « Niveau maximal » disponible");
 
-        // 8 Ancienne version chargée (modulePath ≠ ModulePath, ou absent : module v1).
+        // 8 Ancienne version chargée (modulePath ≠ ModulePath, ou absent).
         EntreeSortie s8 = Sortie(8, installee: true);
         s8.Fichier = Fichier(modulePath: @"C:\Program Files\OpticalVolume\Module\1.9.9-deadbeef\OpticalVolumeApo.dll");
         s8.FichierActif = true;
@@ -322,10 +322,10 @@ internal static class Program
         EntreeSortie s8b = Sortie(81, installee: true);
         s8b.Fichier = Fichier(modulePath: null);
         s8b.FichierActif = true;
-        Egal(EtatSortie.AncienneVersion, Seule(Etat(s8b)).Etat, "ligne 8 : module v1 sans modulePath");
+        Egal(EtatSortie.AncienneVersion, Seule(Etat(s8b)).Etat, "ligne 8 : fichier d'état sans modulePath");
         EntreeEtat e8c = Etat(s8b);
         e8c.Produit.ModulePath = null;
-        Egal(EtatSortie.Active, Seule(e8c).Etat, "ligne 7 : clé produit v1 sans ModulePath → pas de comparaison");
+        Egal(EtatSortie.Active, Seule(e8c).Etat, "ligne 7 : clé produit sans ModulePath → pas de comparaison");
 
         // 9 En veille : installée, active, pas de fichier d'état frais.
         EntreeSortie s9 = Sortie(9, installee: true);
@@ -471,7 +471,7 @@ internal static class Program
     {
         EntreeEtat e = Etat(Sortie(1));
         InstantaneEtat r = Calculer(e);
-        Verifier(!r.ModuleAbsent && !r.AttenteRedemarrage && r.DossierConserve == null && r.SortiesPrototype.Count == 0,
+        Verifier(!r.ModuleAbsent && !r.AttenteRedemarrage && r.DossierConserve == null,
             "état nominal : aucune InfoBar");
         Egal("2.0.0", r.VersionModule, "À propos : version du module enregistré");
         Verifier(r.SuiviActive && r.NiveauJournal == 0, "réglages par défaut : suivi activé, journal désactivé");
@@ -484,10 +484,6 @@ internal static class Program
         e.Produit.TraceLevel = 2;
         r = Calculer(e);
         Verifier(!r.SuiviActive && r.NiveauJournal == 2, "FollowEnabled=0 et TraceLevel=2 repris");
-
-        e.Sorties[0].Prototype = true;
-        r = Calculer(e);
-        Verifier(r.SortiesPrototype.Count == 1 && r.SortiesPrototype[0] == "Haut-parleurs", "prototype : nom de la sortie dans IbPrototype");
 
         e.Produit = new EtatProduit();
         Verifier(Calculer(e).VersionModule == null, "clé produit absente : « Module audio : non enregistré »");

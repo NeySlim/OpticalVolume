@@ -62,7 +62,7 @@ namespace OpticalVolume
         public const string ConserveValue = "Conserve";
         public const string FollowEnabledValue = "FollowEnabled";
 
-        // Valeurs de Endpoints\{guid} ajoutées en v2 (§ 11.2) ; DeviceName existe depuis la v1.
+        // Valeurs de Endpoints\{guid} lues par le suivi (§ 11.2).
         public const string AdapterKeyValue = "AdapterKey";
         public const string DeviceNameValue = "DeviceName";
 
@@ -78,14 +78,8 @@ namespace OpticalVolume
         public const string PendingModuleAction = "module";
         public const string PendingTraceAction = "trace";
 
-        // Entrée « Programmes et fonctionnalités » de la v1 (supprimée par Inno à la migration).
-        public const string UninstallKeyV1 = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpticalVolume";
         // Entrée de l'installeur Inno (DESIGN-V2 § 4.7).
         public const string UninstallKeyInno = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{683A153D-C844-4D66-BA82-0B39E1922CEE}_is1";
-
-        // Détection du prototype (4.4)
-        public const string EqualizerApoChildKey = @"SOFTWARE\EqualizerAPO\Child APOs";
-        public const string PrototypeProcessName = "VolumeOptique";
 
         // 9.5 : racine de l'arbre simulé (sous HKCU).
         public const string SimulationRoot = @"Software\OpticalVolumeSimulation";
@@ -123,8 +117,7 @@ namespace OpticalVolume
         // ne peut pas créer d'objet dans l'espace Global).
         public const string EngineMutexName = @"Global\OpticalVolume.Moteur";
         public const string EngineMutexNameSimulation = @"Local\OpticalVolume.Moteur.Simulation";
-        // Mutex de l'interface v1 (WinForms) et de l'appli v2.
-        public const string MutexNameV1 = @"Local\OpticalVolume.Config";
+        // Mutex de l'appli (instance unique, AppMutex de l'installeur).
         public const string AppMutexName = "OpticalVolume.Interface";
 
         // § 11.2 : tâche planifiée de remise en place automatique.

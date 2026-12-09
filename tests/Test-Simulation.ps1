@@ -3,7 +3,7 @@
     Teste le moteur d'installation d'OpticalVolume sans droits administrateur (mode simulation).
 
 .DESCRIPTION
-    Scénarios de docs/DESIGN.md § 13.3 (v1, conservés) et de docs/DESIGN-V2.md § 8.1, 11.1,
+    Scénarios de docs/DESIGN.md § 13.3 et de docs/DESIGN-V2.md § 8.1, 11.1,
     11.2 et 11.3. OpticalVolumeMoteur.exe est lancé avec « /simulate <dossier> » : toutes ses
     écritures registre vont sous HKCU:\Software\OpticalVolumeSimulation\HKLM\..., ses fichiers
     sous <dossier>, la tâche planifiée est un fichier XML de ce dossier, les ACL des fichiers
@@ -90,7 +90,6 @@ $OvPath = 'SOFTWARE\OpticalVolume'
 $PendingPath = "$OvPath\Pending"
 $EndpointKeyPath = "$OvPath\Endpoints\$EndpointGuid"
 $BackupPath = "$EndpointKeyPath\Backup"
-$UninstallPath = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpticalVolume'
 $InnoUninstallPath = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{683A153D-C844-4D66-BA82-0B39E1922CEE}_is1'
 $SimRoot = 'Software\OpticalVolumeSimulation'
 $SimMutexName = 'Local\OpticalVolume.Moteur.Simulation'
@@ -328,7 +327,7 @@ function Get-RealState {
         foreach ($x in $m.Keys) { $state.Tree[$x] = $m[$x] }
         if ($null -ne $k) { $k.Close() }
     }
-    foreach ($p in @($UninstallPath, $InnoUninstallPath)) {
+    foreach ($p in @($InnoUninstallPath)) {
         $k = Open-RealKey $p
         $state.Present[$p] = ($null -ne $k)
         if ($null -ne $k) { $k.Close() }
@@ -561,7 +560,7 @@ try {
     Assert-True ((Get-SimValue $OvPath 'Version') -eq $ExpectedVersion) "SOFTWARE\OpticalVolume : Version = $ExpectedVersion" "obtenu « $(Get-SimValue $OvPath 'Version') »"
     Assert-True ((Get-SimValue $OvPath 'InstallDir') -ieq $InstallDir) 'SOFTWARE\OpticalVolume : InstallDir = dossier d''installation'
     Assert-True ((Get-SimValue $OvPath 'ModulePath') -ieq $script:ModuleDll) 'SOFTWARE\OpticalVolume : ModulePath = InprocServer32'
-    Assert-True (-not (Test-SimKey $UninstallPath)) 'aucune entrée Désinstaller écrite par le moteur'
+    Assert-True (-not (Test-SimKey $InnoUninstallPath)) 'aucune entrée Désinstaller écrite par le moteur'
 
     # ACL simulées (§ 3.6)
     foreach ($d in @('Journal', 'Secours', 'Sauvegardes')) {
@@ -1013,60 +1012,12 @@ try {
     Assert-True ((Get-SimValue "$ClsidPath\InprocServer32" '') -ieq $script:ModuleDll -and (Get-SimValueNames $OvPath) -notcontains 'Conserve') 'InprocServer32 repointé vers Module\, Conserve effacé'
     Assert-True (-not (Test-Path (Join-Path $ProgramDataDir 'Conserve'))) 'dossier Conserve purgé'
     Assert-True ($res.Json.restartAudioRecommended -eq $true -and (Test-PendingValue (Get-SimValue $PendingPath 'Module') 'module')) 'sortie encore installée et module changé : Pending\Module, restartAudioRecommended'
+    Assert-True ($res.Raw.Contains('"restartAudioRecommended":true')) 'texte lisible par Inno : Pos(''"restartAudioRecommended":true'')'
     $code = Invoke-Ov @('/uninstall')
     Assert-True ($code -eq 0 -and -not (Test-SimKey $OvPath)) '/uninstall complet : code 0'
-
-    # ---------------------------------------------------------------------------------
-    Write-Section '16. Migration depuis la v1 (§ 7.3)'
-    Initialize-Simulation
-    $v1Dll = Join-Path $InstallDir 'OpticalVolumeApo.dll'
-    [IO.File]::WriteAllBytes($v1Dll, [byte[]](9, 9, 9))
-    [IO.File]::WriteAllBytes("$v1Dll.old-20261209101010", [byte[]](8, 8))
-    [IO.File]::WriteAllBytes((Join-Path $InstallDir 'OpticalVolume.exe'), [byte[]](7))
-    # Arbre v1 : clé produit, Endpoints + Backup (format v1), COM vers {app}\OpticalVolumeApo.dll,
-    # sortie fictive installée par la v1.
-    $v1Ep = '{' + [guid]::NewGuid().ToString() + '}'
-    New-FakeEndpoint $v1Ep 'Haut-parleurs' '{1}.USB\VID_FFFF&PID_0002&MI_00\9&00001111&0&0000' 1 @{ $EfxName = $OurClsid }
-    Set-SimValue "$RenderPath\$v1Ep\FxProperties" $EfxModesName ([string[]]@($ModeDefault)) ([Microsoft.Win32.RegistryValueKind]::MultiString)
-    Set-SimValue $OvPath 'InstallDir' $InstallDir ([Microsoft.Win32.RegistryValueKind]::String)
-    Set-SimValue $OvPath 'Version' '1.0.0' ([Microsoft.Win32.RegistryValueKind]::String)
-    $v1EpPath = "$OvPath\Endpoints\$v1Ep"
-    foreach ($pair in @(@('FormatVersion', 1, 'DWord'), @('InstalledUtc', '2026-12-09T10:51:49Z', 'String'), @('DeviceName', 'Haut-parleurs', 'String'),
-                        @('DeviceDesc', 'USB AUDIO TEST', 'String'), @('Slot', 'EFX', 'String'), @('ReplacedClsid', '', 'String'), @('RegExportFile', 'x.reg', 'String'))) {
-        Set-SimValue $v1EpPath $pair[0] $pair[1] ([Microsoft.Win32.RegistryValueKind]$pair[2])
-    }
-    Set-SimValue "$v1EpPath\Backup" 'AbsentValues' ([string[]]@($EfxName, $EfxModesName)) ([Microsoft.Win32.RegistryValueKind]::MultiString)
-    Set-SimValue $ClsidPath '' 'OpticalVolume APO' ([Microsoft.Win32.RegistryValueKind]::String)
-    Set-SimValue "$ClsidPath\InprocServer32" '' $v1Dll ([Microsoft.Win32.RegistryValueKind]::String)
-    Set-SimValue "$ClsidPath\InprocServer32" 'ThreadingModel' 'Both' ([Microsoft.Win32.RegistryValueKind]::String)
-    Set-SimValue $ApoRegPath 'FriendlyName' 'OpticalVolume' ([Microsoft.Win32.RegistryValueKind]::String)
-    $epBefore = Get-TreeMap (Open-SimKey $v1EpPath) 'ep'
-
-    $res = Invoke-OvR @('/register', $script:ModuleDll)
-    Assert-True ($res.Code -eq 0) '/register sur l''arbre v1 : code 0' "obtenu $($res.Code)"
-    Assert-True ((Get-SimValue "$ClsidPath\InprocServer32" '') -ieq $script:ModuleDll) 'InprocServer32 repointé de {app}\OpticalVolumeApo.dll vers Module\…'
-    Assert-True ((Get-SimValue $OvPath 'ModulePath') -ieq $script:ModuleDll -and (Get-SimValue $OvPath 'Version') -eq $ExpectedVersion) 'ModulePath et Version écrits'
-    Assert-True ($res.Json.restartAudioRecommended -eq $true -and (Test-PendingValue (Get-SimValue $PendingPath 'Module') 'module')) 'sorties v1 : restartAudioRecommended et Pending\Module'
-    Assert-True ($res.Raw.Contains('"restartAudioRecommended":true')) 'texte lisible par Inno : Pos(''"restartAudioRecommended":true'')'
-    Assert-True (-not (Test-Path $v1Dll)) 'ancienne {app}\OpticalVolumeApo.dll supprimée (non chargée)'
-    Assert-True (-not (Test-Path "$v1Dll.old-20261209101010")) 'reste *.old-* de la v1 supprimé'
-    Assert-True (Test-Path (Join-Path $InstallDir 'OpticalVolume.exe')) 'OpticalVolume.exe non touché par le moteur'
-    $epAfter = Get-TreeMap (Open-SimKey $v1EpPath) 'ep'
-    $epAfter.Remove('ep|AdapterKey')
-    $d = Compare-ValueMaps $epBefore $epAfter
-    Assert-True ($d.Count -eq 0) 'Endpoints et Backup v1 conservés tels quels' ($d -join ' ; ')
-    Assert-True ((Get-SimValue $v1EpPath 'AdapterKey') -eq 'VID_FFFF&PID_0002') 'AdapterKey ajouté à la sortie v1'
-    Assert-True (Test-SimKey "$OvPath\Settings\$v1Ep") 'Settings\{guid} créé pour la sortie v1'
-    Assert-True ($null -ne (Get-Sddl "Settings-$($v1Ep.ToLowerInvariant())")) 'ACL de Settings\{guid} posée pour la sortie v1'
-    Assert-True (-not (Test-SimKey $UninstallPath)) 'aucune entrée Désinstaller créée (Inno supprime celle de la v1)'
-    $code = Invoke-Ov @('/restart-audio')
-    Assert-True ($code -eq 0 -and -not (Test-SimKey $PendingPath)) '/restart-audio : Pending vidé'
-    $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $code = Invoke-Program $ps @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $RescueScript, '-Simulation', '-SimulationFolder', $WorkDir)
-    Assert-True ($code -eq 0 -and -not (Test-SimKey $OvPath) -and $null -eq (Get-SimValue "$RenderPath\$v1Ep\FxProperties" $EfxName)) 'script de secours sur l''installation migrée : tout retiré'
 } finally {
     # ---------------------------------------------------------------------------------
-    Write-Section '17. Nettoyage et état réel'
+    Write-Section '16. Nettoyage et état réel'
     if ($null -ne $heldMutex) { try { $heldMutex.Dispose() } catch { } }
     if ($null -ne (Get-Item "Env:$SessionsEnv" -ErrorAction SilentlyContinue)) { Remove-Item "Env:$SessionsEnv" }
     if ($null -ne $deniedKey) {

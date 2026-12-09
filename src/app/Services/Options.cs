@@ -21,8 +21,6 @@ public sealed class Options
     public string? Dialogue { get; private set; }
     /// <summary>Sans effet : ne sert qu'à nommer le fichier de capture.</summary>
     public double EchelleTexte { get; private set; } = 1.0;
-    /// <summary>Ancien raccourci v1 : ouvre directement le dialogue Désinstaller (§ 4.8).</summary>
-    public bool Desinstaller { get; private set; }
     /// <summary>Revue visuelle : capture toute la page (contenu défilant) au lieu de la fenêtre.</summary>
     public bool PageEntiere { get; private set; }
 
@@ -123,9 +121,6 @@ public sealed class Options
                 }
                 case "--full-page":
                     options.PageEntiere = true;
-                    break;
-                case "/uninstall":
-                    options.Desinstaller = true;
                     break;
                 default:
                     // Arguments inconnus ignorés (activation redirigée, raccourcis…), sauf en capture.

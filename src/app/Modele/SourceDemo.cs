@@ -7,7 +7,7 @@ namespace OpticalVolume.Modele;
 
 /// <summary>
 /// Source fictive (--demo, § 8.2) : une sortie par état du tableau 4.5, deux groupes d'adaptateur,
-/// les InfoBars IbAttente et IbPrototype. Les actions attendent 1,5 s puis réussissent, sans
+/// l'InfoBar IbAttente. Les actions attendent 1,5 s puis réussissent, sans
 /// moteur, sans UAC, sans rien lire ni écrire sur le système.
 /// </summary>
 public sealed class SourceDemo : ISourceEtat
@@ -155,7 +155,6 @@ public sealed class SourceDemo : ISourceEtat
         {
             Cartes = cartes,
             AttenteRedemarrage = attente,
-            SortiesPrototype = new[] { "Haut-parleurs (Realtek USB Audio)" },
             SuiviActive = suivi,
             NiveauJournal = journal,
             VersionAppli = VersionAppli(),

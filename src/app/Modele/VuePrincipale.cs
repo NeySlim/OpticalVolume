@@ -237,11 +237,6 @@ public sealed partial class VuePrincipale : Notifiant
                 Textes.Format("IbEffaceMessageFormat", string.Join(", ", noms)), Textes.Get("IbEffaceBouton"),
                 () => ReactiverAsync(premiere.Cle), false));
         }
-        if (lu.SortiesPrototype.Count > 0)
-        {
-            persistantes.Add(Creer("IbPrototype", InfoBarSeverity.Warning, Textes.Get("IbPrototypeTitre"),
-                Textes.Format("IbPrototypeMessageFormat", string.Join(", ", lu.SortiesPrototype)), null, null, false));
-        }
         if (lu.AttenteRedemarrage)
         {
             persistantes.Add(Creer("IbAttente", InfoBarSeverity.Informational, Textes.Get("IbAttenteTitre"),

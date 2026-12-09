@@ -3,16 +3,16 @@
     Retire OpticalVolume de toutes les sorties audio, sans l'appli ni la DLL (script de secours).
 
 .DESCRIPTION
-    Compatible avec la v1 et la v2 (DESIGN-V2 § 3.3.1, 3.5 et 11.2).
-    0. Supprime la tâche planifiée \OpticalVolume\Suivi (v2), qui remettrait sinon OpticalVolume
+    DESIGN-V2 § 3.3.1, 3.5 et 11.2.
+    0. Supprime la tâche planifiée \OpticalVolume\Suivi, qui remettrait sinon OpticalVolume
        en place dès le redémarrage du son.
     1. Pour chaque sortie audio : si l'emplacement « effet de sortie » contient OpticalVolume,
        restaure les valeurs d'origine sauvegardées à l'installation (ou supprime seulement
        cette valeur s'il n'y a pas de sauvegarde), puis retire OpticalVolume de toute autre
        valeur d'effet.
     2. Redémarre le service audio Windows (Audiosrv).
-    3. Supprime l'enregistrement COM du module et la clé HKLM\SOFTWARE\OpticalVolume (avec,
-       en v2, Endpoints, Settings, Pending, ModulePath, TraceLevel, FollowEnabled, Conserve).
+    3. Supprime l'enregistrement COM du module et la clé HKLM\SOFTWARE\OpticalVolume (avec
+       Endpoints, Settings, Pending, ModulePath, TraceLevel, FollowEnabled, Conserve).
     Les fichiers ne sont pas supprimés (inutile pour rétablir le son), ni ceux du dossier
     d'installation, ni %ProgramData%\OpticalVolume\Conserve.
 
@@ -140,7 +140,7 @@ function Test-ContainsOurs($Data) {
 $actions = 0
 $errors  = 0
 
-# --- 0. Tâche planifiée de remise en place automatique (v2) ---------------------------------
+# --- 0. Tâche planifiée de remise en place automatique ---------------------------------------
 Write-Host 'Étape 0 : suppression de la tâche planifiée de remise en place automatique…'
 if ($Simulation) {
     $simTask = $null

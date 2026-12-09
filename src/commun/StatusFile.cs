@@ -17,8 +17,8 @@ namespace OpticalVolume
         public bool Locked;
         public int Pid;
         public string VolumeSource = "none";
-        public string ModulePath;        // null si absent (module v1)
-        public string ModuleVersion;     // null si absent (module v1)
+        public string ModulePath;        // null si absent
+        public string ModuleVersion;     // null si absent
         public string RawText = "";      // contenu brut (rapport de diagnostic)
 
         // Délai au-delà duquel un fichier dont le processus ne peut être vérifié est jugé périmé.

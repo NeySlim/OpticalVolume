@@ -57,12 +57,6 @@ namespace OpticalVolume
         {
             FileInfo fi = new FileInfo(s_path);
             if (!fi.Exists) return;
-            // Un lien préparé à la place du journal (dossier encore ouvert en écriture, v1) est retiré.
-            if ((fi.Attributes & FileAttributes.ReparsePoint) != 0)
-            {
-                File.Delete(s_path);
-                return;
-            }
             if (fi.Length <= MaxBytes) return;
             string old = Path.Combine(Path.GetDirectoryName(s_path), RegistryNames.JournalFileOld);
             if (File.Exists(old)) File.Delete(old);

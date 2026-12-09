@@ -74,8 +74,6 @@
   <data name="IbAttenteBouton" xml:space="preserve"><value>Redémarrer le son</value></data>
   <data name="IbModuleAbsentTitre" xml:space="preserve"><value>Module audio absent</value></data>
   <data name="IbModuleAbsentMessage" xml:space="preserve"><value>Le module audio d'OpticalVolume est introuvable. Réinstallez OpticalVolume.</value></data>
-  <data name="IbPrototypeTitre" xml:space="preserve"><value>Ancien prototype détecté</value></data>
-  <data name="IbPrototypeMessageFormat" xml:space="preserve"><value>Equalizer APO avec VolumeOptique.exe agit encore sur {0}. Retirez-le pour éviter que le volume soit appliqué deux fois.</value></data>
   <data name="IbEffaceTitre" xml:space="preserve"><value>OpticalVolume a été retiré par Windows</value></data>
   <data name="IbEffaceMessageFormat" xml:space="preserve"><value>Windows a retiré OpticalVolume de {0}, probablement lors d'une mise à jour du pilote.</value></data>
   <data name="IbEffaceBouton" xml:space="preserve"><value>Réactiver</value></data>
