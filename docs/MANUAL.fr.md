@@ -1,6 +1,6 @@
 # OpticalVolume
 
-*[English](README.md) · Français*
+*[English](MANUAL.md) · Français · [Retour au README](../README.md)*
 
 Rend le curseur de volume de Windows efficace sur les sorties audio numériques (USB vers
 optique S/PDIF, HDMI…) dont le volume matériel n'agit pas sur le son envoyé.
@@ -36,8 +36,8 @@ OpticalVolume 2 comprend :
   configuration audio d'origine ;
 - un installeur Inno Setup, `OpticalVolume-2.0.1-setup.exe`.
 
-La conception est décrite dans [`docs/DESIGN-V2.md`](docs/DESIGN-V2.md) (application,
-moteur, installeur, compilation) et [`docs/DESIGN.md`](docs/DESIGN.md) (module audio).
+La conception est décrite dans [`docs/DESIGN-V2.md`](DESIGN-V2.md) (application,
+moteur, installeur, compilation) et [`docs/DESIGN.md`](DESIGN.md) (module audio).
 
 ## Prérequis
 
