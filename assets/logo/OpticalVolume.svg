@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>OpticalVolume</title>
+  <!-- Molette de volume : jauge en arc ouverte en bas (course du volume), partie pleine (niveau
+       réglé), partie atténuée (reste de la course), bouton blanc au centre rouge (lumière de la
+       fibre optique). Arc : centre 125,135, rayon 60, de 135° à 45° en passant par le haut ;
+       niveau jusqu'à -30°. Centre décalé de (-3, +7) pour un centrage optique, bouton compris. -->
+  <defs>
+    <linearGradient id="ov-fond" x1="32" y1="16" x2="224" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3A96DD"/>
+      <stop offset="1" stop-color="#0F4C9E"/>
+    </linearGradient>
+    <radialGradient id="ov-lumiere" cx="174" cy="102" r="13" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF7A5C"/>
+      <stop offset="1" stop-color="#E8352B"/>
+    </radialGradient>
+  </defs>
+  <!-- Tuile -->
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#ov-fond)"/>
+  <rect x="16.5" y="16.5" width="223" height="223" rx="51.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.18"/>
+  <!-- Course complète, atténuée -->
+  <path d="M82.57 177.43 A60 60 0 1 1 167.43 177.43" fill="none" stroke="#FFFFFF" stroke-opacity="0.4"
+        stroke-width="24" stroke-linecap="round"/>
+  <!-- Niveau réglé -->
+  <path d="M82.57 177.43 A60 60 0 1 1 176.96 105" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/>
+  <!-- Bouton : ombre légère, disque blanc, lumière rouge -->
+  <circle cx="176.96" cy="107" r="28" fill="#0B3A7A" fill-opacity="0.28"/>
+  <circle cx="176.96" cy="105" r="27" fill="#FFFFFF"/>
+  <circle cx="176.96" cy="105" r="12" fill="url(#ov-lumiere)"/>
+</svg>
