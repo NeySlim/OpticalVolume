@@ -40,6 +40,12 @@ audio configuration is put back as it was.
 Details, troubleshooting, the recovery script and build instructions are in the
 [manual](docs/MANUAL.md) ([français](docs/MANUAL.fr.md)).
 
+## Code signing policy
+
+Releases are not code-signed yet. See the [code signing policy](docs/CODE_SIGNING_POLICY.md)
+for what will be signed, by whom, and the privacy policy (OpticalVolume makes no network
+connection).
+
 ## License
 
 [MIT](LICENSE)
