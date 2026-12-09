@@ -27,6 +27,11 @@
 
 .PARAMETER EndpointGuid
     Sortie réelle utilisée (lecture seule). Défaut : {191b9fd5-2f91-459e-876f-d086ded8fe5f}.
+    Si ce GUID par défaut n'existe pas dans le registre (machine sans cette sortie, comme le
+    runner de l'intégration continue, qui n'a pas de carte son), une sortie de référence fictive
+    du même GUID est créée dans l'arbre simulé, emplacement EFX libre, avec un avertissement ; le
+    scénario « emplacement EFX occupé » n'est alors couvert que par la section 14. Un GUID passé
+    explicitement et absent reste une erreur.
 
 .PARAMETER WorkDir
     Dossier de simulation (défaut : dossier temporaire neuf).
@@ -319,7 +324,10 @@ function Get-FileMap([string]$Folder, [string[]]$ExcludeTop) {
 function Get-RealState {
     $state = @{ Fx = @{}; Tree = @{}; Present = @{}; Task = ''; Files = @{} }
     $render = Open-RealKey $RenderPath
-    foreach ($g in @($render.GetSubKeyNames())) {
+    # Machine sans aucune sortie audio : clé Render absente, rien à surveiller de ce côté.
+    $guids = @()
+    if ($null -ne $render) { $guids = @($render.GetSubKeyNames()) }
+    foreach ($g in $guids) {
         $fx = $render.OpenSubKey("$g\FxProperties")
         if ($null -ne $fx) {
             $m = Get-ValueMap $fx
@@ -327,7 +335,7 @@ function Get-RealState {
             $fx.Close()
         }
     }
-    $render.Close()
+    if ($null -ne $render) { $render.Close() }
     foreach ($p in @($OvPath, $ClsidPath, $ApoRegPath)) {
         $k = Open-RealKey $p
         $m = Get-TreeMap $k $p
@@ -461,6 +469,14 @@ function Initialize-Simulation {
     Copy-Item -LiteralPath $RescueScript -Destination (Join-Path $InstallDir 'Secours\Retirer-OpticalVolume.ps1')
     $cmd = Join-Path (Split-Path $RescueScript) 'Retirer-OpticalVolume.cmd'
     if (Test-Path $cmd) { Copy-Item -LiteralPath $cmd -Destination (Join-Path $InstallDir 'Secours\Retirer-OpticalVolume.cmd') }
+    if ($script:FakeReference) { New-ReferenceEndpoint }
+}
+
+# Sortie de référence fictive (machine sans la vraie sortie, voir .PARAMETER EndpointGuid).
+$RefName = 'Haut-parleurs référence (fictive)'
+$RefHwid = '{1}.USB\VID_FFFE&PID_0002&MI_00\9&00001111&0&0000'
+function New-ReferenceEndpoint {
+    New-FakeEndpoint $EndpointGuid $RefName $RefHwid 1 @{}
 }
 
 # Sortie fictive de l'arbre simulé (n'existe pas dans le vrai registre).
@@ -486,11 +502,19 @@ Write-Host "  Arbre simulé   : HKCU:\$SimRoot"
 Write-Host "  Version        : $ExpectedVersion"
 
 if (-not (Test-Path $ExePath)) { Write-Host "OpticalVolumeMoteur.exe introuvable : $ExePath" -ForegroundColor Red; exit 1 }
+$script:FakeReference = $false
 $realFx = Open-RealKey $FxPath
-if ($null -eq $realFx) { Write-Host "Sortie introuvable : HKLM\$FxPath" -ForegroundColor Red; exit 1 }
-$realHasComposite = $realFx.GetValueNames() -contains $CompositeEfxName
-$realInstalled = Test-ClsidEqual $realFx.GetValue($EfxName) $OurClsid
-$realFx.Close()
+if ($null -eq $realFx) {
+    if ($PSBoundParameters.ContainsKey('EndpointGuid')) { Write-Host "Sortie introuvable : HKLM\$FxPath" -ForegroundColor Red; exit 1 }
+    $script:FakeReference = $true
+    Write-Warn "sortie $EndpointGuid absente du registre (machine sans cette sortie audio) : sortie de référence fictive « $RefName » créée dans l'arbre simulé, emplacement EFX libre. Le cas « emplacement occupé » n'est couvert que par la section 14."
+    $realHasComposite = $false
+    $realInstalled = $false
+} else {
+    $realHasComposite = $realFx.GetValueNames() -contains $CompositeEfxName
+    $realInstalled = Test-ClsidEqual $realFx.GetValue($EfxName) $OurClsid
+    $realFx.Close()
+}
 if ($realHasComposite) {
     Write-Host "La sortie porte une clé composite EFX (,15) : l'installation serait refusée (code 3). Scénario non applicable." -ForegroundColor Red
     exit 1
@@ -498,7 +522,15 @@ if ($realHasComposite) {
 if ($realInstalled) { Write-Host "  OpticalVolume est réellement installé sur cette sortie : copie simulée assainie (§ 11.3)." }
 
 # État « d'origine » attendu dans l'arbre simulé (assaini), et effet tiers éventuel en ,7.
-$SanitizedFx = Get-SanitizedRealFx $EndpointGuid
+# Sortie fictive : son FxProperties tel que New-ReferenceEndpoint l'écrit.
+if ($FakeReference) {
+    Remove-SimTree
+    New-ReferenceEndpoint
+    $SanitizedFx = Get-SimFxMap
+    Remove-SimTree
+} else {
+    $SanitizedFx = Get-SanitizedRealFx $EndpointGuid
+}
 $foreign = $null
 if ($SanitizedFx.ContainsKey($EfxName)) {
     $foreign = ($SanitizedFx[$EfxName] -replace '^[A-Za-z]+=', '').Split('|')[0].Trim()
@@ -676,11 +708,17 @@ try {
     Assert-True ([string]$stamp -match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$') 'Endpoints : InstalledUtc au format aaaa-mm-jjThh:mm:ssZ' "obtenu « $stamp »"
     $regFile = Get-SimValue $EndpointKeyPath 'RegExportFile'
     Assert-True (($null -ne $regFile) -and (Test-Path -LiteralPath $regFile)) 'Endpoints : RegExportFile désigne un fichier existant' "obtenu « $regFile »"
-    $realProps = Open-RealKey "$RenderPath\$EndpointGuid\Properties"
-    $realName = $realProps.GetValue($PropName)
+    if ($FakeReference) {
+        $realName = $RefName
+        $realHwid = $RefHwid
+    } else {
+        $realProps = Open-RealKey "$RenderPath\$EndpointGuid\Properties"
+        $realName = $realProps.GetValue($PropName)
+        $realHwid = [string]$realProps.GetValue($PropHwid)
+        $realProps.Close()
+    }
     $realAdapter = $null
-    if ([string]$realProps.GetValue($PropHwid) -match 'VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4}') { $realAdapter = $Matches[0].ToUpperInvariant() }
-    $realProps.Close()
+    if ($realHwid -match 'VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4}') { $realAdapter = $Matches[0].ToUpperInvariant() }
     Assert-True ((Get-SimValue $EndpointKeyPath 'DeviceName') -eq $realName) "Endpoints : DeviceName = $realName"
     Assert-True ((Get-SimValue $EndpointKeyPath 'AdapterKey') -eq $realAdapter) "Endpoints : AdapterKey = $realAdapter" "obtenu « $(Get-SimValue $EndpointKeyPath 'AdapterKey') »"
 
@@ -819,6 +857,7 @@ try {
     Assert-True ($null -eq (Get-SimValue $FxPath $EfxName)) ',7 supprimé (absent avant la réinstallation)'
     # Retour aux vraies valeurs pour la suite : la clé simulée sera recopiée (assainie) depuis la vraie.
     [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("$SimRoot\HKLM\$RenderPath\$EndpointGuid", $false)
+    if ($FakeReference) { New-ReferenceEndpoint }
 
     # ---------------------------------------------------------------------------------
     Write-Section '9c. Dossier de simulation refusé, arguments'

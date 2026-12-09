@@ -689,20 +689,27 @@ internal static class Program
             PoserDacl(hkcu, parent, Acl.SettingsParentKeySecurity());
             PoserDacl(hkcu, cle, Acl.SettingsKeySecurity());
 
-            Egal(60, EtatProduit.LirePlafondDixiemes(chemins, guid), "appli : plafond lu (6,0 dB)");
-            Egal(0, EcriturePlafond.Ecrire(chemins, guid, 0), "appli : plafond retiré (écriture de 0, ERROR_SUCCESS)");
-            Egal(0, EtatProduit.LirePlafondDixiemes(chemins, guid), "appli : relu « Aucune limite »");
-            Egal(0, EcriturePlafond.Ecrire(chemins, guid, 125), "appli : plafond 12,5 dB écrit");
-            Egal(125, EtatProduit.LirePlafondDixiemes(chemins, guid), "appli : relu 12,5 dB");
-            using (RegistryKey? p = chemins.OpenRead(RegistryNames.SettingsKey))
+            // Lectures, écritures et refus vérifiés comme un utilisateur standard, même si le test
+            // tourne élevé (runner de l'intégration continue) : voir UtilisateurStandard.
+            if (UtilisateurStandard.ProcessusEleve())
+                Console.WriteLine("  (processus élevé : accès vérifiés sous un jeton restreint, Administrateurs en refus seul)");
+            UtilisateurStandard.Executer(() =>
             {
-                Verifier(p != null && p.GetSubKeyNames().Contains(guid, StringComparer.OrdinalIgnoreCase),
-                    "Settings lisible par les Utilisateurs (sous-clés énumérées)");
-            }
-            Verifier(Refuse(hkcu, cle, RegistryRights.CreateSubKey), "Settings\\{guid} : création de sous-clé refusée");
-            Verifier(Refuse(hkcu, cle, RegistryRights.CreateLink), "Settings\\{guid} : création de lien refusée");
-            Verifier(Refuse(hkcu, cle, RegistryRights.Delete), "Settings\\{guid} : suppression refusée");
-            Verifier(Refuse(hkcu, parent, RegistryRights.SetValue), "Settings : écriture refusée");
+                Egal(60, EtatProduit.LirePlafondDixiemes(chemins, guid), "appli : plafond lu (6,0 dB)");
+                Egal(0, EcriturePlafond.Ecrire(chemins, guid, 0), "appli : plafond retiré (écriture de 0, ERROR_SUCCESS)");
+                Egal(0, EtatProduit.LirePlafondDixiemes(chemins, guid), "appli : relu « Aucune limite »");
+                Egal(0, EcriturePlafond.Ecrire(chemins, guid, 125), "appli : plafond 12,5 dB écrit");
+                Egal(125, EtatProduit.LirePlafondDixiemes(chemins, guid), "appli : relu 12,5 dB");
+                using (RegistryKey? p = chemins.OpenRead(RegistryNames.SettingsKey))
+                {
+                    Verifier(p != null && p.GetSubKeyNames().Contains(guid, StringComparer.OrdinalIgnoreCase),
+                        "Settings lisible par les Utilisateurs (sous-clés énumérées)");
+                }
+                Verifier(Refuse(hkcu, cle, RegistryRights.CreateSubKey), "Settings\\{guid} : création de sous-clé refusée");
+                Verifier(Refuse(hkcu, cle, RegistryRights.CreateLink), "Settings\\{guid} : création de lien refusée");
+                Verifier(Refuse(hkcu, cle, RegistryRights.Delete), "Settings\\{guid} : suppression refusée");
+                Verifier(Refuse(hkcu, parent, RegistryRights.SetValue), "Settings : écriture refusée");
+            });
 
             // ACL de la 2.0.0 (avant que /register ne la remette) : l'appli lit quand même, car
             // elle n'ouvre plus qu'avec KEY_QUERY_VALUE.
@@ -712,8 +719,11 @@ internal static class Program
                 RegistryRights.QueryValues | RegistryRights.SetValue | RegistryRights.Notify | RegistryRights.ReadPermissions,
                 InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
             PoserDacl(hkcu, cle, ancienne);
-            Egal(125, EtatProduit.LirePlafondDixiemes(chemins, guid), "ACL de la 2.0.0 : plafond lu quand même");
-            Egal(0, EcriturePlafond.Ecrire(chemins, guid, 60), "ACL de la 2.0.0 : plafond écrit");
+            UtilisateurStandard.Executer(() =>
+            {
+                Egal(125, EtatProduit.LirePlafondDixiemes(chemins, guid), "ACL de la 2.0.0 : plafond lu quand même");
+                Egal(0, EcriturePlafond.Ecrire(chemins, guid, 60), "ACL de la 2.0.0 : plafond écrit");
+            });
         }
         catch (Exception ex)
         {

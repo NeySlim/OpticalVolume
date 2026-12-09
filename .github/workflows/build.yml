@@ -1,0 +1,86 @@
+# Compilation et tests sur un runner Windows hébergé par GitHub, par la même commande que sur le
+# poste du développeur : build.ps1 -Target All -Test. L'installeur produit est publié seul, sous
+# un nom d'artefact stable (« installeur »), pour être signé plus tard.
+name: build
+
+on:
+  push:
+    branches: [main, ci-build]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Windows Server 2025, Visual Studio 2026 (MSVC, Windows SDK 10.0.26100), .NET Framework 4.8,
+    # Inno Setup 6 (actions/runner-images, images/windows/Windows2025-VS2026-Readme.md).
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      NUGET_PACKAGES: ${{ github.workspace }}\.nuget-packages
+    steps:
+      # Le dépôt est en LF ; Git pour Windows convertirait en CRLF (core.autocrlf=true sur l'image).
+      - name: Fins de ligne du dépôt conservées
+        run: git config --global core.autocrlf false
+
+      - name: Récupération des sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: SDK .NET de global.json
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'src/app/*.csproj', 'src/app/Directory.Build.props', 'tests/Logique/*.csproj', 'tests/Logique/Directory.Build.props') }}
+
+      - name: Outils présents sur l'image
+        shell: powershell
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 absent de l'image du runner ($iscc)." }
+          Write-Host "ISCC : $iscc ($((Get-Item $iscc).VersionInfo.ProductVersion))"
+          dotnet --version
+          $PSVersionTable.PSVersion.ToString()
+
+      # Même commande que sur le poste du développeur. TEMP et TMP sur un chemin long : le
+      # dossier temporaire par défaut du runner est un nom court (RUNNER~1).
+      - name: build.ps1 -Target All -Test
+        shell: cmd
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Target All -Test
+
+      - name: Nom de l'installeur
+        id: setup
+        shell: powershell
+        run: |
+          $version = (Get-Content version.txt -Raw).Trim()
+          $setup = "build\installer\OpticalVolume-$version-setup.exe"
+          if (-not (Test-Path $setup)) { throw "$setup absent." }
+          Get-FileHash $setup -Algorithm SHA256 | Format-List
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "path=$setup" -Encoding ascii
+
+      - name: Publication de l'installeur
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installeur
+          path: ${{ steps.setup.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
