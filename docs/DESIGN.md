@@ -1,6 +1,6 @@
 # OpticalVolume — document de conception
 
-Version du document : 1 (2026-12-09). Statut : référence pour l'implémentation v1.0.0.
+Version du document : 2 (2026-12-09). Statut : référence pour l'implémentation v1.0.0. La section 17 liste les changements apportés après relecture ; elle l'emporte sur les sections antérieures.
 
 Ce document est la source de vérité. Les trois agents de code s'y conforment. Toute
 modification d'une interface figée (section 12) passe par une mise à jour de ce
@@ -1305,3 +1305,90 @@ prototype (4.4), état du projet. `.gitignore` : garder les règles actuelles, a
    signature de code éventuelle.
 7. Entrée « Programmes et fonctionnalités » et raccourci menu Démarrer : l'entrée
    Uninstall est prévue, pas de raccourci en v1. Convient-il ?
+
+---
+
+## 17. Modifications après relecture (révision 2)
+
+Deux relectures indépendantes ont signalé 14 défauts (5 importants, 9 mineurs), tous
+confirmés et corrigés. Les comportements ci-dessous remplacent ceux des sections
+indiquées.
+
+### Module APO
+
+- **5.2, notification `ENDPOINT_VOLUME`** : en sourdine ou avec un scalaire < 0.005, on
+  publie le gain 0 tout de suite ET on demande quand même une relecture au fil de
+  travail (comme `OnNotify`). `notificationsReceived` est incrémenté avant la publication.
+- **5.3, étape 2** : une lecture du fil de travail ne publie pas si
+  `notificationsReceived` a changé pendant ses appels (une notification plus récente
+  l'emporte).
+- **5.3, étape 3** : après un enregistrement réussi du rappel, le fil relit le volume
+  (source `callback`). Sans rappel enregistré, la lecture initiale est retentée si aucune
+  valeur réelle n'est connue. Nouvel essai à 3 s, avant le gain de secours.
+- **5.3, étape 4** : le gain de secours est aussi publié par un temporisateur du pool de
+  fils (`CreateThreadpoolTimer`) armé au premier verrouillage, pour ne pas dépendre du
+  fil de travail, qui peut rester bloqué dans un appel MMDevAPI. Le destructeur le
+  désarme et attend ses rappels.
+- **5.3, étape 6** : à l'arrêt, le fil met `locked=0`, rafraîchit le cache et fait une
+  dernière écriture du fichier d'état, sans intervalle minimal.
+- **5.3, cache de processus** : chaque entrée est horodatée et ignorée au-delà de
+  `kCacheMaxAgeMs` = 2000 ms (divisé par 10 avec `OPTICALVOLUME_FAST_TIMERS`). Le cache
+  est rafraîchi à chaque changement, à `UnlockForProcess` (valeur réelle seulement) et à
+  l'arrêt du fil. Une instance amorcée par le cache lit le volume dès le verrouillage,
+  sans attendre `INITIAL_WAIT_MS`. Si aucune valeur réelle n'arrive, le gain de secours la
+  ramène à min(-30 dB, gain amorcé).
+- **5.3 / 6.4** : un nouveau `LockForProcess` sur la même instance demande une relecture
+  du volume.
+- **6.6** : `masterDb`, `maxDb` et `scalar` valent `nan` tant qu'aucune valeur n'est
+  connue ; `targetGainDb` vaut `-inf` quand le gain est nul ; une amplitude >= 1e6 est
+  écrite `inf` ou `-inf`. Le fichier n'est réécrit que sur changement : `updatedUtc`
+  peut donc être ancien alors que le module tourne.
+- **12.2** : nouvelle constante `kCacheMaxAgeMs = 2000`.
+- **Chaînes** : toutes les mises en forme passent par `_snprintf_s` / `_snwprintf_s`
+  avec `_TRUNCATE` (les variantes sans troncature terminent le processus si le tampon
+  est trop petit).
+- **13.2** : tests T27 à T32 ajoutés (âge du cache et repli, relecture après
+  enregistrement du rappel, reverrouillage, valeur extrême dans le fichier d'état,
+  fichier d'état à l'arrêt, gain de secours avec fil bloqué).
+
+### Appli de configuration et installation
+
+- **8.1, remplacement d'un fichier** : écrire la nouvelle version sous
+  `<nom>.new-<yyyyMMddHHmmss>`, renommer l'ancienne en `.old-<yyyyMMddHHmmss>`, renommer
+  la nouvelle vers le nom final (en remettant l'ancienne si cela échoue), puis supprimer
+  l'ancienne ou programmer sa suppression.
+- **8.3, sauvegarde** : la clé `Backup` n'est pas écrasée à la réinstallation, sauf si
+  `Endpoints\{guid}` existe alors que `,7` ne contient plus notre CLSID (mise à jour de
+  pilote ou de Windows, autre logiciel). Elle est alors périmée et refaite depuis l'état
+  courant. L'export `.reg` n'est bloquant qu'à l'installation ; au retrait et au
+  balayage, son échec est un avertissement et la restauration continue.
+- **8.5 et 8.7, restauration** : un CLSID sauvegardé pour `,7` n'est réécrit que s'il a
+  encore une clé `HKLM\SOFTWARE\Classes\CLSID\{…}\InprocServer32`. Sinon `,7` est
+  supprimée et l'opération est journalisée.
+- **8.5, ordre de l'installation** : les refus (clé composite, emplacement occupé, DLL
+  embarquée vide) sont vérifiés en lecture seule avant toute écriture, puis de nouveau à
+  l'étape 4. Un refus ne laisse ni fichier ni clé.
+- **8.5, tout désinstaller** : l'exe en cours d'exécution se renomme en
+  `OpticalVolume.exe.old-<yyyyMMddHHmmss>` et programme la suppression du fichier renommé
+  au redémarrage. Si une sortie n'a pas pu être nettoyée, le service n'est pas redémarré
+  et l'enregistrement COM est conservé (code 1).
+- **8.6, service audio** : arrêt attendu jusqu'à 60 s au total ; démarrage tenté dans
+  tous les cas, même après un dépassement ou une erreur à l'arrêt, en 4 tentatives au
+  plus ; code 8 seulement si le service ne tourne pas à la fin.
+- **9.3, élévation** : hors `/simulate`, un verbe lancé sans élévation sort avec le code
+  5 sans rien modifier. Exception : `/uninstall` sans `/quiet` demande confirmation puis
+  se relance élevé (cas de « Programmes et fonctionnalités »).
+- **9.4, « Installé — actif »** : `locked=1` et processus du `pid` du fichier d'état
+  encore vivant et nommé audiodg ; à défaut, `updatedUtc` de moins de 10 minutes.
+- **7.4, sorties du même adaptateur** : même `VID_xxxx&PID_xxxx`, même nom de sortie et
+  ID matériel complet différent.
+- **9.5, simulation** : `/simulate <dossier>` est refusé (code 9) si le dossier est une
+  racine de lecteur ou s'il mène aux vrais dossiers `ProgramData` ou `Program Files`.
+  L'interface accepte aussi `/simulate`.
+- **13.3** : vérifications ajoutées (effet d'origine plus enregistré, sauvegarde périmée,
+  dossier de simulation refusé).
+
+### Décisions du propriétaire
+
+Pas de licence ni d'intégration continue pour l'instant ; dépôt privé ; compilation et
+tests en local.
