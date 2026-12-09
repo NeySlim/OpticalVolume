@@ -1419,3 +1419,22 @@ les clés COM simulées partent vides. Le contrôle final « état réel inchang
 9. Sorties sans volume matériel : pas de dérogation.
 Les points 4 et 10 à 16 se tranchent par mesure pendant les lots ; ce qui ne peut pas
 être vérifié sans élévation est consigné pour le propriétaire.
+
+### Logo retenu (remplace le concept et les SVG du § 6.4)
+
+Le propriétaire a écarté le haut-parleur, trop générique, et choisi **une molette de
+volume** sur une tuile arrondie bleue façon Windows 11. Un arc de jauge ouvert en bas
+figure la course du volume : la partie pleine est le niveau réglé, la partie atténuée le
+reste de la course. L'arc se termine par un bouton blanc dont le centre rouge rappelle la
+lumière d'une fibre optique (Toslink).
+
+- Couleurs : fond en dégradé de `#3A96DD` à `#0F4C9E` ; glyphe `#FFFFFF` ; reste de la
+  course en blanc à 40 % (50 % dans la variante petite) ; lumière en dégradé radial de
+  `#FF7A5C` à `#E8352B` (aplat `#E8352B` dans la variante petite) ; ombre du bouton
+  `#0B3A7A` à 28 % ; liseré blanc à 18 %.
+- Variante petite (16 à 32 px), dessinée sur une grille de 16 unités : arc de 2 px,
+  bouton de 6 px centré sur un coin de pixel, lumière de 2 × 2 px, sans liseré, sans
+  ombre ni dégradé rouge.
+- Les fichiers `assets/logo/OpticalVolume.svg` et `OpticalVolume-petit.svg` font foi ;
+  les blocs SVG recopiés au § 6.4 sont périmés. La méthode de génération
+  (`tools/Build-Logo.ps1`) et les noms des fichiers produits ne changent pas.
