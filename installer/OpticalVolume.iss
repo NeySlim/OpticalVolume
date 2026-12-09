@@ -60,18 +60,29 @@ RestartApplications=no
 ; Appli ouverte ou moteur en cours (y compris lancé par la tâche planifiée) : l'installation attend.
 AppMutex=OpticalVolume.Interface,Global\OpticalVolume.Moteur
 SetupMutex=OpticalVolume.Setup,Global\OpticalVolume.Setup
+; Langue choisie d'après la langue d'affichage de Windows, sans page de choix : français pour
+; toute variante du français (comparaison sur la langue principale), anglais sinon (première
+; langue de [Languages]). Le désinstalleur reprend la langue de l'installation.
 ShowLanguageDialog=no
-LanguageDetectionMethod=none
+LanguageDetectionMethod=uilanguage
 
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 
 [CustomMessages]
+en.OvOuvrir=Open OpticalVolume
+en.OvRedemarrerSon=Restart audio now to load the new version (sound stops for a few seconds)
+en.OvEchecRegister=Registering the audio module failed (code %1).%n%nOpticalVolume is installed but can't work until the problem is fixed. Details: %2
+en.OvDesinstPartielle=Some audio outputs couldn't be restored.%n%nThe audio module is kept in %1 so they keep working. To restore them later, run:%n%2
+en.OvDesinstEchec=Restoring the audio outputs failed (code %1).%n%nIf audio stops working, run:%n%2%n%nDetails: %3
+en.OvCommentaire=Windows volume for optical output
 fr.OvOuvrir=Ouvrir OpticalVolume
 fr.OvRedemarrerSon=Redémarrer le son maintenant pour charger la nouvelle version (coupure de quelques secondes)
 fr.OvEchecRegister=L'enregistrement du module audio a échoué (code %1).%n%nOpticalVolume est installé mais ne pourra pas agir tant que le problème persiste. Détails : %2
 fr.OvDesinstPartielle=Certaines sorties audio n'ont pas pu être rétablies.%n%nLe module audio est conservé dans %1 pour qu'elles continuent de fonctionner. Pour les rétablir plus tard, lancez :%n%2
 fr.OvDesinstEchec=Le rétablissement des sorties audio a échoué (code %1).%n%nSi le son ne fonctionne plus, lancez :%n%2%n%nDétails : %3
+fr.OvCommentaire=Volume Windows sur sortie optique
 
 [Files]
 ; Appli publiée (autonome) : exe, framework Windows App SDK, .pri, Assets\. Les .pdb ne sont pas installés.
@@ -84,7 +95,7 @@ Source: "{#OvRoot}\secours\Retirer-OpticalVolume.ps1"; DestDir: "{app}\Secours";
 Source: "{#OvRoot}\secours\Retirer-OpticalVolume.cmd"; DestDir: "{app}\Secours"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\OpticalVolume"; Filename: "{app}\OpticalVolume.exe"; Comment: "Volume Windows sur sortie optique"
+Name: "{autoprograms}\OpticalVolume"; Filename: "{app}\OpticalVolume.exe"; Comment: "{cm:OvCommentaire}"
 
 [Run]
 ; Redémarrage du son : proposé (case cochée) seulement si /register le recommande.

@@ -1,288 +1,282 @@
 # OpticalVolume
 
-Rend le curseur de volume de Windows efficace sur les sorties audio numériques (USB vers
-optique S/PDIF, HDMI…) dont le volume matériel n'agit pas sur le son envoyé.
+*English · [Français](README.fr.md)*
 
-## Le problème
+Makes the Windows volume slider work on digital audio outputs (USB to S/PDIF optical,
+HDMI…) whose hardware volume doesn't affect the audio that's sent.
 
-Certains adaptateurs USB (par exemple « USB AUDIO  CODEC », puce TI PCM290x) annoncent
-à Windows un réglage de volume matériel. Windows s'en sert au lieu d'atténuer le son
-lui-même, mais sur ces adaptateurs le réglage ne touche que la sortie analogique : la
-sortie optique reste à plein niveau, quelle que soit la position du curseur.
+## The problem
 
-## La solution
+Some USB adapters (for example "USB AUDIO  CODEC", TI PCM290x chip) tell Windows they
+have a hardware volume control. Windows uses it instead of attenuating the audio itself,
+but on these adapters it only affects the analog output: the optical output stays at
+full level, wherever the slider is.
 
-OpticalVolume place un petit module (un « APO », Audio Processing Object) dans le
-moteur audio de Windows, sur la sortie choisie. Ce module multiplie le signal par le
-gain qui correspond au curseur de volume et à la sourdine de Windows, juste avant
-l'envoi à l'adaptateur. Le curseur, les touches multimédia et la sourdine retrouvent
-leur effet sur la sortie optique.
+## The solution
 
-Le module agit comme « effet de sortie » (EFX) : il s'applique une seule fois à tout ce
-qui sort par la sortie, y compris les flux RAW. Il n'amplifie jamais : 100 % correspond
-à 0 dB (ou au niveau maximal choisi), 0 % et la sourdine donnent le silence, les
-changements de volume sont lissés sur 30 ms.
+OpticalVolume adds a small module (an APO, Audio Processing Object) to the Windows
+audio engine on the output you choose. The module multiplies the signal by the gain that
+matches the Windows volume slider and mute, just before it's sent to the adapter. The
+slider, the media keys and mute work again on the optical output.
 
-OpticalVolume 2 comprend :
+The module runs as an endpoint effect (EFX): it applies once to everything that goes out
+of the output, RAW streams included. It never amplifies: 100% is 0 dB (or the maximum
+level you set), 0% and mute are silence, and volume changes are smoothed over 30 ms.
 
-- `OpticalVolume.exe` : l'application (WinUI 3, style Paramètres de Windows 11), qui
-  tourne sans droits administrateur ;
-- `OpticalVolumeMoteur.exe` : le moteur sans fenêtre qui fait les modifications ; l'appli
-  le lance avec une demande d'autorisation (UAC) pour chaque action ;
-- `OpticalVolumeApo.dll` : le module audio (C++, chargé par Windows dans `audiodg.exe`) ;
-- `Retirer-OpticalVolume.ps1` / `.cmd` : un script de secours autonome qui remet la
-  configuration audio d'origine ;
-- un installeur Inno Setup, `OpticalVolume-2.0.0-setup.exe`.
+OpticalVolume 2 includes:
 
-La conception est décrite dans [`docs/DESIGN-V2.md`](docs/DESIGN-V2.md) (application,
-moteur, installeur, compilation) et [`docs/DESIGN.md`](docs/DESIGN.md) (module audio).
+- `OpticalVolume.exe`: the app (WinUI 3, in the style of Windows 11 Settings), which
+  runs without administrator rights;
+- `OpticalVolumeMoteur.exe`: the windowless engine that makes the changes; the app
+  starts it with a permission prompt (UAC) for each action;
+- `OpticalVolumeApo.dll`: the audio module (C++, loaded by Windows into `audiodg.exe`);
+- `Retirer-OpticalVolume.ps1` / `.cmd`: a standalone recovery script that puts back the
+  original audio configuration;
+- an Inno Setup installer, `OpticalVolume-2.0.0-setup.exe`.
 
-## Prérequis
+The design is described (in French) in [`docs/DESIGN-V2.md`](docs/DESIGN-V2.md) (app,
+engine, installer, build) and [`docs/DESIGN.md`](docs/DESIGN.md) (audio module).
 
-- Windows 10 2004 (build 19041) ou plus récent, 64 bits. Les notifications de volume
-  utilisées par le module demandent Windows 11 ; sinon le module lit le volume par une
-  méthode de repli.
-- Les droits administrateur pour installer, désinstaller et pour chaque modification.
-- Les « Améliorations audio » activées sur la sortie (voir les limites).
+## Requirements
 
-Aucun runtime à installer : l'appli embarque .NET et le Windows App SDK, le moteur
-utilise le .NET Framework 4.8 intégré à Windows.
+- Windows 10 version 2004 (build 19041) or later, 64-bit. The volume notifications the
+  module uses need Windows 11; otherwise the module reads the volume another way.
+- Administrator rights to install, uninstall and for each change.
+- Audio enhancements turned on for the output (see the limitations).
+
+Nothing else to install: the app includes .NET and the Windows App SDK, and the engine
+uses the .NET Framework 4.8 built into Windows.
+
+**Language**: the app, the installer and the recovery script are in French when Windows
+is in French (any variant: France, Canada, Belgium, Switzerland…), and in English
+otherwise.
 
 ## Installation
 
-1. Lancer `OpticalVolume-2.0.0-setup.exe` et accepter la demande d'autorisation.
-2. Cliquer « Installer ». Il n'y a ni choix de dossier ni options : OpticalVolume
-   s'installe toujours dans `C:\Program Files\OpticalVolume`.
-3. Sur la page de fin, « Ouvrir OpticalVolume » lance l'appli.
+1. Run `OpticalVolume-2.0.0-setup.exe` and accept the permission prompt.
+2. Select **Install**. There's no folder choice and no options: OpticalVolume always
+   installs to `C:\Program Files\OpticalVolume`.
+3. On the last page, **Open OpticalVolume** starts the app.
 
-L'installeur n'active OpticalVolume sur aucune sortie : c'est un choix fait dans l'appli.
+The installer doesn't turn on OpticalVolume for any output: you do that in the app.
 
-**Mise à jour** : lancer le setup d'une version plus récente. Le module est posé dans un
-dossier neuf (`Module\<version>-<empreinte>\`), donc rien n'est bloqué même si le son
-joue. Si des sorties sont déjà activées, la page de fin propose « Redémarrer le son
-maintenant pour charger la nouvelle version » (case cochée). Sans redémarrage du son,
-la nouvelle version se charge au prochain démarrage de Windows ; d'ici là, l'appli
-indique « ancienne version du module ».
+**Update**: run the setup of a newer version. The module goes into a new folder
+(`Module\<version>-<hash>\`), so nothing is locked, even while audio is playing. If
+outputs are already turned on, the last page offers **Restart audio now to load the new
+version** (selected). Without an audio restart, the new version loads the next time
+Windows starts; until then, the app shows "older module version".
 
-Fichiers installés :
+Installed files:
 
 ```
 C:\Program Files\OpticalVolume\
-  OpticalVolume.exe, *.dll, *.pri, Assets\      l'appli et son framework
-  OpticalVolumeMoteur.exe                       le moteur
-  Module\<version>-<empreinte>\OpticalVolumeApo.dll
-  Secours\Retirer-OpticalVolume.ps1 et .cmd
+  OpticalVolume.exe, *.dll, *.pri, Assets\      the app and its framework
+  OpticalVolumeMoteur.exe                       the engine
+  Module\<version>-<hash>\OpticalVolumeApo.dll
+  Secours\Retirer-OpticalVolume.ps1 and .cmd    recovery script
 C:\ProgramData\OpticalVolume\
-  Etat\              état du module par sortie, journal de diagnostic du module
-  Journal\           journal du moteur (opticalvolume.log)
-  Sauvegardes\       exports .reg faits avant chaque modification
-  Secours\           copie durable du script de secours
+  Etat\              module status per output, module diagnostic log
+  Journal\           engine log (opticalvolume.log)
+  Sauvegardes\       .reg exports made before each change
+  Secours\           durable copy of the recovery script
 ```
 
-Dans le registre, OpticalVolume écrit exactement deux valeurs dans `FxProperties` de
-chaque sortie activée (l'effet de sortie et sa liste de modes). Les valeurs d'origine
-sont sauvegardées sous `HKLM\SOFTWARE\OpticalVolume\Endpoints\{guid}\Backup`, en plus
-d'un export `.reg` complet avant chaque modification.
+In the registry, OpticalVolume writes exactly two values in the `FxProperties` key of
+each output it's turned on for (the endpoint effect and its mode list). The original
+values are backed up under `HKLM\SOFTWARE\OpticalVolume\Endpoints\{guid}\Backup`, in
+addition to a full `.reg` export before each change.
 
-## Utilisation
+## Usage
 
-L'appli présente une carte par sortie audio. Les sorties d'un même appareil (par
-exemple Haut-parleurs et S/PDIF d'un adaptateur USB, ou le même adaptateur branché sur
-un autre port) sont regroupées dans une seule carte.
+The app shows one card per audio output. Outputs of the same device (for example the
+Speakers and S/PDIF of a USB adapter, or the same adapter plugged into another port) are
+grouped in a single card.
 
-- **Activer** : basculer l'interrupteur de la carte, puis choisir « Activer et redémarrer
-  le son » (le son est coupé quelques secondes dans toutes les applications) ou « Activer
-  sans redémarrer » (le changement s'appliquera au prochain redémarrage du son ou de
-  Windows). Si un autre effet occupe déjà l'emplacement, il est sauvegardé puis
-  remplacé, et rétabli à la désactivation.
-- **Désactiver** : basculer l'interrupteur. Pensez à baisser le volume de
-  l'amplificateur avant de redémarrer le son.
-- **Niveau maximal** : pour une sortie activée, la ligne « Niveau maximal » règle un
-  décalage de 0 à 40 dB : à 100 %, la sortie reste X dB sous son niveau maximal. Le
-  réglage s'applique tout de suite, sans redémarrer le son ni demander d'autorisation.
-- **Remettre en place automatiquement** (section Réglages, activé par défaut) : si
-  l'appareil change de prise USB ou si une mise à jour de Windows ou du pilote retire
-  le réglage, une tâche planifiée (`\OpticalVolume\Suivi`) réactive OpticalVolume. Elle
-  ne redémarre le son que si rien ne joue ; sinon le changement attend le prochain
-  redémarrage du son.
-- L'état de chaque sortie est affiché en clair (« Actif — le curseur de volume de
-  Windows règle cette sortie. », « en veille », « prendra effet au redémarrage du son »…),
-  avec le niveau réellement appliqué.
+- **Turn on**: switch the card's toggle, then choose **Turn on and restart audio** (sound
+  stops for a few seconds in all apps) or **Turn on without restarting** (the change
+  applies the next time audio or Windows restarts). If another effect is already using
+  the slot, it's backed up and replaced, and restored when you turn OpticalVolume off.
+- **Turn off**: switch the toggle. Turn down your amplifier before restarting audio.
+- **Maximum level**: for an output that's turned on, the **Maximum level** row sets an
+  offset from 0 to 40 dB: at 100%, the output stays X dB below its maximum level. It
+  applies right away, without restarting audio or asking for permission.
+- **Reapply automatically** (Settings section, on by default): if the device moves to
+  another USB port or a Windows or driver update removes the setting, a scheduled task
+  (`\OpticalVolume\Suivi`) turns OpticalVolume back on. It only restarts audio when
+  nothing is playing; otherwise the change waits for the next audio restart.
+- Each output shows its status in plain words ("Active — the Windows volume slider
+  controls this output.", "idle", "takes effect when audio restarts"…), with the level
+  actually applied.
 
-Les autres sorties (volume déjà réglé par Windows, désactivées ou absentes) sont dans
-« Autres sorties ».
+Other outputs (volume already controlled by Windows, disabled or not present) are under
+**Other outputs**.
 
-### Diagnostic
+### Diagnostics
 
-- **Journal de diagnostic du module** (désactivé par défaut) : enregistre le chargement
-  du module et ses échanges avec Windows dans le journal Application et dans
-  `C:\ProgramData\OpticalVolume\Etat\trace-<pid>.log`. Il prend effet au redémarrage du
-  son.
-- **Copier le rapport de diagnostic** : copie dans le presse-papiers les versions, les
-  réglages et l'état de chaque sortie.
-- **Redémarrer le son**, **Ouvrir le dossier du journal**.
-- Journal du moteur : `C:\ProgramData\OpticalVolume\Journal\opticalvolume.log`.
+- **Audio module diagnostic log** (off by default): records module loading and its
+  exchanges with Windows in the Application log and in
+  `C:\ProgramData\OpticalVolume\Etat\trace-<pid>.log`. It takes effect when audio
+  restarts.
+- **Copy diagnostic report**: copies the versions, settings and status of each output to
+  the clipboard.
+- **Restart audio**, **Open log folder**.
+- Engine log: `C:\ProgramData\OpticalVolume\Journal\opticalvolume.log`.
 
-## Désinstallation
+## Uninstalling
 
-Par Paramètres > Applications > OpticalVolume > Désinstaller, ou par le bouton
-« Désinstaller… » de l'appli (même programme de désinstallation).
+From Settings > Apps > OpticalVolume > Uninstall, or with the app's **Uninstall…**
+button (same uninstaller).
 
-1. Le moteur retire OpticalVolume de toutes les sorties, remet les effets d'origine,
-   redémarre le son, supprime la tâche planifiée et l'enregistrement du module.
-2. Les fichiers de `C:\Program Files\OpticalVolume` sont supprimés.
-3. `C:\ProgramData\OpticalVolume` est supprimé, **sauf** `Secours` et `Sauvegardes`, qui
-   restent disponibles.
+1. The engine removes OpticalVolume from all outputs, puts back the original effects,
+   restarts audio, and deletes the scheduled task and the module registration.
+2. The files in `C:\Program Files\OpticalVolume` are deleted.
+3. `C:\ProgramData\OpticalVolume` is deleted, **except** `Secours` and `Sauvegardes`,
+   which stay available.
 
-Si une sortie ne peut pas être rétablie, le module est conservé dans
-`C:\ProgramData\OpticalVolume\Conserve` pour que le son continue de fonctionner, et un
-message indique comment terminer avec le script de secours. Si le rétablissement
-échoue complètement, rien n'est supprimé dans ProgramData et un message indique le
-script de secours et le journal.
+If an output can't be restored, the module is kept in
+`C:\ProgramData\OpticalVolume\Conserve` so audio keeps working, and a message explains
+how to finish with the recovery script. If restoring fails completely, nothing is
+deleted in ProgramData and a message points to the recovery script and the log.
 
-## En cas de problème : script de secours
+## If something goes wrong: recovery script
 
-Si le son ne fonctionne plus sur une sortie :
+If audio stops working on an output:
 
-1. **Sans droits administrateur, tout de suite** : Paramètres > Système > Son > la
-   sortie > Améliorations audio > « Désactivé ». Windows n'exécute plus aucun effet
-   sur cette sortie, OpticalVolume compris (le volume optique redevient fixe).
-2. **Remettre la configuration d'origine** : double-cliquer
-   `C:\ProgramData\OpticalVolume\Secours\Retirer-OpticalVolume.cmd` (ou la copie de
-   `C:\Program Files\OpticalVolume\Secours\`). Il demande l'élévation, puis :
-   - supprime la tâche planifiée de remise en place automatique ;
-   - remet sur chaque sortie l'effet d'origine (depuis la sauvegarde) ou retire
-     simplement le module ;
-   - redémarre le service audio ;
-   - supprime l'enregistrement d'OpticalVolume.
+1. **Right away, without administrator rights**: Settings > System > Sound > the output
+   > Audio enhancements > Off. Windows then runs no effect on this output, OpticalVolume
+   included (the optical volume is fixed again).
+2. **Put back the original configuration**: double-click
+   `C:\ProgramData\OpticalVolume\Secours\Retirer-OpticalVolume.cmd` (or the copy in
+   `C:\Program Files\OpticalVolume\Secours\`). It asks for elevation, then:
+   - deletes the scheduled task that reapplies OpticalVolume automatically;
+   - puts back the original effect on each output (from the backup) or just removes the
+     module;
+   - restarts the audio service;
+   - deletes the OpticalVolume registration.
 
-   Il ne dépend ni de l'appli ni du moteur ni du module, et affiche chaque action. Il
-   reste disponible après la désinstallation.
-3. **Restauration manuelle** : les exports `.reg` de
-   `C:\ProgramData\OpticalVolume\Sauvegardes\` contiennent l'état complet de
-   `FxProperties` avant chaque modification ; un double-clic (en administrateur) les
-   réimporte.
+   It doesn't depend on the app, the engine or the module, and shows each action. It
+   stays available after uninstalling.
+3. **Manual restore**: the `.reg` exports in `C:\ProgramData\OpticalVolume\Sauvegardes\`
+   contain the full `FxProperties` state before each change; double-clicking one (as an
+   administrator) imports it again.
 
-Si le module ne semble pas actif (« en veille ») : lancer un son sur la sortie. S'il
-reste inactif, redémarrer le son depuis l'appli, puis débrancher et rebrancher
-l'adaptateur, puis redémarrer Windows.
+If the module doesn't seem to be active ("idle"): play something on the output. If it
+stays inactive, restart audio from the app, then unplug and plug the adapter back in,
+then restart Windows.
 
-## Limites connues
+## Known limitations
 
-1. **Mode exclusif** : les applications qui ouvrent la sortie en mode exclusif WASAPI
-   (certains lecteurs audiophiles, certains jeux) court-circuitent le moteur audio et
-   tous ses effets. Le son sort alors à plein niveau.
-2. **Améliorations audio désactivées** : Windows n'exécute plus les effets de la sortie,
-   le module ne fait donc plus rien. L'appli le signale et propose d'ouvrir les
-   propriétés de la sortie.
-3. **Sortie analogique du même adaptateur** : elle reçoit à la fois le volume matériel
-   et l'atténuation du module (volume appliqué deux fois). Le module est fait pour
-   l'usage optique.
-4. **Résolution** : l'atténuation est numérique. En 16 bits, à −64 dB, il reste
-   environ 32 dB de dynamique. Si le récepteur l'accepte, régler le format de la sortie
-   sur 24 bits (Paramètres > Son > la sortie > Format).
-5. **Balance gauche/droite** : ignorée.
-6. **Démarrage** : jusqu'à 250 ms de silence en tout début de lecture si Windows
-   n'envoie pas tout de suite le volume ; si aucune source de volume ne répond, le
-   module applique −30 dB au bout de 3 s plutôt que le plein volume.
-7. **Signature** : les exécutables ne sont pas signés ; l'UAC affiche « Éditeur
-   inconnu ».
+1. **Exclusive mode**: apps that open the output in WASAPI exclusive mode (some
+   audiophile players, some games) bypass the audio engine and all its effects. Audio
+   then plays at full level.
+2. **Audio enhancements off**: Windows no longer runs the output's effects, so the module
+   does nothing. The app shows this and offers to open the output properties.
+3. **Analog output of the same adapter**: it gets both the hardware volume and the
+   module's attenuation (volume applied twice). The module is meant for optical use.
+4. **Resolution**: the attenuation is digital. At 16 bits and −64 dB, about 32 dB of
+   dynamic range is left. If the receiver supports it, set the output format to 24 bits
+   (Settings > Sound > the output > Format).
+5. **Left/right balance**: ignored.
+6. **Startup**: up to 250 ms of silence at the very start of playback if Windows doesn't
+   send the volume right away; if no volume source answers, the module applies −30 dB
+   after 3 s rather than full volume.
+7. **Signing**: the executables aren't signed; UAC shows "Unknown publisher".
 
-## Compilation
+## Building
 
-Outils :
+Tools:
 
-- Visual Studio 2022 ou Build Tools 2022 avec la charge « Développement Desktop en
-  C++ » (MSVC x64, requis aussi par Native AOT) ;
-- Windows SDK 10.0.22000 ou plus récent (testé avec 10.0.26100.0) ;
-- SDK .NET 10 (`winget install Microsoft.DotNet.SDK.10`, version fixée par
-  `global.json`) ; les paquets NuGet (Microsoft.WindowsAppSDK.WinUI 2.7.2) sont
-  téléchargés à la première compilation ;
-- le `csc.exe` du .NET Framework 4.8 (présent dans Windows) pour le moteur ;
-- Inno Setup 6.6 ou plus récent (`winget install JRSoftware.InnoSetup`) pour
-  l'installeur ;
-- PowerShell 5.1 (celui de Windows).
+- Visual Studio 2022 or Build Tools 2022 with the "Desktop development with C++"
+  workload (MSVC x64, also needed by Native AOT);
+- Windows SDK 10.0.22000 or later (tested with 10.0.26100.0);
+- .NET 10 SDK (`winget install Microsoft.DotNet.SDK.10`, version pinned by
+  `global.json`); the NuGet packages (Microsoft.WindowsAppSDK.WinUI 2.7.2) are downloaded
+  on the first build;
+- the .NET Framework 4.8 `csc.exe` (included in Windows) for the engine;
+- Inno Setup 6.6 or later (`winget install JRSoftware.InnoSetup`) for the installer;
+- PowerShell 5.1 (the one in Windows).
 
-La version de tous les binaires et du setup vient de `version.txt`.
+The version of all binaries and of the setup comes from `version.txt`.
 
-Depuis la racine du dépôt :
+From the repository root:
 
 ```powershell
-.\build.ps1 -Clean                  # supprime toutes les sorties de compilation
-.\build.ps1                         # tout : module, banc, moteur, appli, tests de logique, installeur
-.\build.ps1 -Test                   # tout, puis tous les tests
-.\build.ps1 -Target Apo -Test       # le module seul, puis le banc
-.\build.ps1 -Target App -NoAot      # l'appli en autonome non rogné
-.\build.ps1 -Target Capture         # captures PNG de l'interface (mode démonstration)
-.\build.ps1 -Target Logo            # régénère assets\logo\genere (Edge requis)
+.\build.ps1 -Clean                  # deletes all build outputs
+.\build.ps1                         # everything: module, bench, engine, app, logic tests, installer
+.\build.ps1 -Test                   # everything, then all tests
+.\build.ps1 -Target Apo -Test       # the module only, then the bench
+.\build.ps1 -Target App -NoAot      # the app as self-contained, not trimmed
+.\build.ps1 -Target Capture         # PNG screenshots of the UI (demo mode)
+.\build.ps1 -Target Logo            # regenerates assets\logo\genere (needs Edge)
 ```
 
-Paramètres :
+Parameters:
 
-| Paramètre | Effet |
+| Parameter | Effect |
 |---|---|
-| `-Configuration Release\|Debug` | module, banc et moteur (défaut Release) ; l'appli est toujours publiée en Release |
-| `-Target` | `All` (défaut : Apo, Bench, Moteur, App, Logique, Installer), `Apo`, `Bench`, `Moteur`, `App`, `Logique`, `Installer`, `Logo` (jamais dans All), `Capture` |
-| `-Test` | lance les tests des cibles choisies |
-| `-Capture` | produit aussi les captures PNG |
-| `-NoAot` | appli autonome non rognée au lieu de Native AOT |
-| `-Clean` | seul : nettoie tout ; avec `-Target` : nettoie les cibles choisies puis compile |
-| `-IsccPath <chemin>` | ISCC.exe s'il n'est pas à un emplacement habituel |
+| `-Configuration Release\|Debug` | module, bench and engine (default Release); the app is always published in Release |
+| `-Target` | `All` (default: Apo, Bench, Moteur, App, Logique, Installer), `Apo`, `Bench`, `Moteur`, `App`, `Logique`, `Installer`, `Logo` (never in All), `Capture` |
+| `-Test` | runs the tests of the chosen targets |
+| `-Capture` | also produces the PNG screenshots |
+| `-NoAot` | self-contained, untrimmed app instead of Native AOT |
+| `-Clean` | alone: cleans everything; with `-Target`: cleans the chosen targets, then builds |
+| `-IsccPath <path>` | ISCC.exe, if it isn't in a usual location |
 
-Si l'exécution des scripts est bloquée, lancer
-`powershell -ExecutionPolicy Bypass -File .\build.ps1 …` (ne change aucun réglage
-permanent). Le script s'arrête à la première erreur avec un code de sortie non nul.
+If running scripts is blocked, run
+`powershell -ExecutionPolicy Bypass -File .\build.ps1 …` (no permanent setting is
+changed). The script stops at the first error with a nonzero exit code.
 
-Sorties :
+Outputs:
 
-| Chemin | Contenu |
+| Path | Contents |
 |---|---|
-| `build\x64\Release\OpticalVolumeApo.dll` | le module audio (CRT statique) |
-| `build\x64\Release\OvTestBench.exe` | le banc de test du module |
-| `build\x64\Release\OpticalVolumeMoteur.exe` | le moteur |
-| `build\app\` | la publication autonome de l'appli (`OpticalVolume.exe`) |
-| `build\installer\OpticalVolume-<version>-setup.exe` | l'installeur |
-| `build\captures\` | les captures PNG |
-| `build\obj\`, `build\bin\` | fichiers intermédiaires |
+| `build\x64\Release\OpticalVolumeApo.dll` | the audio module (static CRT) |
+| `build\x64\Release\OvTestBench.exe` | the module test bench |
+| `build\x64\Release\OpticalVolumeMoteur.exe` | the engine |
+| `build\app\` | the self-contained app (`OpticalVolume.exe`) |
+| `build\installer\OpticalVolume-<version>-setup.exe` | the installer |
+| `build\captures\` | the PNG screenshots |
+| `build\obj\`, `build\bin\` | intermediate files |
 
-Le dossier `build\` est ignoré par git ; les fichiers du logo (`assets\logo\genere\`)
-sont versionnés.
+The `build\` folder is ignored by git; the logo files (`assets\logo\genere\`) are
+versioned.
 
 ## Tests
 
-Aucun test n'installe réellement OpticalVolume ni ne demande de droits administrateur.
+No test actually installs OpticalVolume or asks for administrator rights.
 
-| Test | Commande | Contenu |
+| Test | Command | Contents |
 |---|---|---|
-| Banc du module | `.\build\x64\Release\OvTestBench.exe [dll] [/only T08]` | charge la DLL dans son propre processus et la pilote avec de faux périphériques audio : interfaces COM, formats, volume, rampe, fichier d'état, journal, plafond (T01 à T38) |
-| Logique de l'appli | `dotnet run --project tests\Logique -c Release` | calcul des états des sorties, gain, fichier d'état, regroupement par adaptateur |
-| Moteur en simulation | `.\tests\Test-Simulation.ps1 [-Keep]` | le moteur avec `/simulate` : écritures sous `HKCU\Software\OpticalVolumeSimulation` et dans un dossier temporaire ; vérifie à la fin que l'état réel n'a pas changé |
-| Installeur (statique) | `.\tests\Test-Installeur.ps1` | gardes du script Inno, version et éditeur du setup, contenu de la publication ; ne lance jamais le setup |
-| Captures | `.\tests\Capture-Interface.ps1` | captures PNG en mode démonstration dans `build\captures\` |
+| Module bench | `.\build\x64\Release\OvTestBench.exe [dll] [/only T08]` | loads the DLL in its own process and drives it with fake audio devices: COM interfaces, formats, volume, ramp, status file, log, ceiling (T01 to T38) |
+| App logic | `dotnet run --project tests\Logique -c Release` | output status, gain, status file, grouping by adapter, language choice, same keys and parameters in both `Resources.resw` files |
+| Engine in simulation | `.\tests\Test-Simulation.ps1 [-Keep]` | the engine with `/simulate`: writes under `HKCU\Software\OpticalVolumeSimulation` and in a temporary folder; checks at the end that the real state didn't change |
+| Installer (static) | `.\tests\Test-Installeur.ps1` | Inno script guards and languages, setup version and publisher, published app contents; never runs the setup |
+| Screenshots | `.\tests\Capture-Interface.ps1` | PNG screenshots in demo mode in `build\captures\`, in French then in English (`*-en.png`) |
 
-Le banc et `Test-Simulation.ps1` utilisent tous deux `HKCU\Software\OpticalVolumeSimulation` :
-ne pas les lancer en même temps (`build.ps1 -Test` les lance l'un après l'autre).
+The bench and `Test-Simulation.ps1` both use `HKCU\Software\OpticalVolumeSimulation`:
+don't run them at the same time (`build.ps1 -Test` runs them one after the other).
 
-L'appli accepte aussi `--demo` (données fictives) et `--simulate <dossier>` (arbre
-simulé, moteur appelé avec `/simulate`, sans élévation).
+The app also accepts `--demo` (sample data), `--simulate <folder>` (simulated tree,
+engine called with `/simulate`, no elevation) and `--lang fr|en`, which forces the UI
+language. The recovery script accepts `-Language fr|en`.
 
-## Arborescence
+## Repository layout
 
 ```
-version.txt                 version unique (2.0.0)
-global.json                 SDK .NET 10
-build.ps1                   compilation et tests
-installer/OpticalVolume.iss installeur Inno Setup
-assets/logo/                logo (SVG) et fichiers générés (ICO, PNG)
-src/shared/                 en-tête partagé du module (CLSID, constantes)
-src/apo/                    le module audio (C++)
-src/commun/                 code C# 5 partagé par le moteur et l'appli
-src/moteur/                 le moteur (C# 5, .NET Framework 4.8)
-src/app/                    l'appli (WinUI 3, .NET 10, Native AOT)
-secours/                    script de secours autonome
-tests/bench/                banc de test du module
-tests/Logique/              tests de la logique de l'appli
-tests/*.ps1                 test du moteur en simulation, de l'installeur, captures
-tools/Build-Logo.ps1        génération du logo
-docs/                       documents de conception
+version.txt                 single version number (2.0.0)
+global.json                 .NET 10 SDK
+build.ps1                   build and tests
+installer/OpticalVolume.iss Inno Setup installer
+assets/logo/                logo (SVG) and generated files (ICO, PNG)
+src/shared/                 module shared header (CLSID, constants)
+src/apo/                    the audio module (C++)
+src/commun/                 C# 5 code shared by the engine and the app
+src/moteur/                 the engine (C# 5, .NET Framework 4.8)
+src/app/                    the app (WinUI 3, .NET 10, Native AOT)
+secours/                    standalone recovery script
+tests/bench/                module test bench
+tests/Logique/              app logic tests
+tests/*.ps1                 engine simulation test, installer test, screenshots
+tools/Build-Logo.ps1        logo generation
+docs/                       design documents (in French)
 ```

@@ -30,7 +30,8 @@
     <SelfContained>true</SelfContained>
     <WindowsAppSdkDeploymentManagerInitialize>false</WindowsAppSdkDeploymentManagerInitialize>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <DefaultLanguage>fr-FR</DefaultLanguage>
+    <!-- Anglais par défaut (repli) ; Strings/fr-FR pour un Windows en français (Program.Main). -->
+    <DefaultLanguage>en-US</DefaultLanguage>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
 
     <!-- Native AOT ; build.ps1 -NoAot passe -p:OvAot=false -->
@@ -49,7 +50,7 @@
     <AssemblyTitle>OpticalVolume</AssemblyTitle>
     <Company>OpticalVolume</Company>
     <Copyright></Copyright>
-    <NeutralLanguage>fr-FR</NeutralLanguage>
+    <NeutralLanguage>en-US</NeutralLanguage>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 

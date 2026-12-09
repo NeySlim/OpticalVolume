@@ -29,16 +29,34 @@
 
 .PARAMETER Pause
     Attend Entrée avant de fermer la fenêtre (utilisé par Retirer-OpticalVolume.cmd).
+
+.PARAMETER Language
+    fr ou en : langue des messages. Par défaut, le français si Windows est en français (toute
+    variante), l'anglais sinon.
 #>
 [CmdletBinding()]
 param(
     [switch]$Simulation,
     [string]$SimulationFolder,
-    [switch]$Pause
+    [switch]$Pause,
+    [ValidateSet('fr', 'en')]
+    [string]$Language
 )
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
+
+# Langue des messages : celle de -Language, sinon celle de l'affichage de Windows.
+if (-not $Language) {
+    if ((Get-UICulture).Name -match '^fr(-|$)') { $Language = 'fr' } else { $Language = 'en' }
+}
+$Fr = $Language -eq 'fr'
+
+# Texte dans la langue choisie : T 'français' 'English'.
+function T([string]$Francais, [string]$English) {
+    if ($Fr) { return $Francais }
+    return $English
+}
 
 # Constantes figées (docs/DESIGN.md, sections 4.2, 8.2, 8.3 et 9.5).
 $OurClsid        = '{447372CA-F60F-4FCD-B086-E9778983C8D0}'
@@ -58,21 +76,21 @@ $ServiceName     = 'Audiosrv'
 $FollowTask      = '\OpticalVolume\Suivi'
 
 function Wait-Enter {
-    if ($Pause) { [void](Read-Host 'Appuyez sur Entrée pour fermer') }
+    if ($Pause) { [void](Read-Host (T 'Appuyez sur Entrée pour fermer' 'Press Enter to close')) }
 }
 
 # --- Élévation (hors simulation) ----------------------------------------------------------
 if (-not $Simulation) {
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        Write-Host 'Droits administrateur nécessaires : relance avec élévation…'
+        Write-Host (T 'Droits administrateur nécessaires : relance avec élévation…' 'Administrator rights required: restarting with elevation…')
         $psExe = Join-Path $PSHOME 'powershell.exe'
         try {
             Start-Process -FilePath $psExe -Verb RunAs -ArgumentList @(
-                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-Pause')
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-Pause', '-Language', $Language)
             exit 0
         } catch {
-            Write-Host 'Élévation refusée : rien n''a été modifié.' -ForegroundColor Red
+            Write-Host (T 'Élévation refusée : rien n''a été modifié.' 'Elevation was declined: nothing was changed.') -ForegroundColor Red
             Wait-Enter
             exit 5
         }
@@ -83,7 +101,7 @@ if (-not $Simulation) {
 if ($Simulation) {
     $Root   = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64')
     $Prefix = $SimulationRoot + '\'
-    Write-Host ('Mode simulation : HKCU\' + $SimulationRoot) -ForegroundColor Cyan
+    Write-Host ((T 'Mode simulation : HKCU\' 'Simulation mode: HKCU\') + $SimulationRoot) -ForegroundColor Cyan
 } else {
     $Root   = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
     $Prefix = ''
@@ -141,16 +159,16 @@ $actions = 0
 $errors  = 0
 
 # --- 0. Tâche planifiée de remise en place automatique ---------------------------------------
-Write-Host 'Étape 0 : suppression de la tâche planifiée de remise en place automatique…'
+Write-Host (T 'Étape 0 : suppression de la tâche planifiée de remise en place automatique…' 'Step 0: deleting the scheduled task that reapplies OpticalVolume automatically…')
 if ($Simulation) {
     $simTask = $null
     if ($SimulationFolder) { $simTask = Join-Path $SimulationFolder 'TachePlanifiee\Suivi.xml' }
     if ($simTask -and (Test-Path -LiteralPath $simTask)) {
         Remove-Item -LiteralPath $simTask -Force
-        Write-Host ('  Simulation : ' + $simTask + ' supprimé.')
+        Write-Host (T ('  Simulation : ' + $simTask + ' supprimé.') ('  Simulation: ' + $simTask + ' deleted.'))
         $actions++
     } else {
-        Write-Host '  Simulation : aucune tâche simulée.'
+        Write-Host (T '  Simulation : aucune tâche simulée.' '  Simulation: no simulated task.')
     }
 } else {
     $schtasks = Join-Path $env:SystemRoot 'System32\schtasks.exe'
@@ -167,19 +185,19 @@ if ($Simulation) {
     $ErrorActionPreference = $previousPreference
     if ($queryCode -eq 0) {
         if ($deleteCode -eq 0) {
-            Write-Host ('  Tâche ' + $FollowTask + ' supprimée.')
+            Write-Host (T ('  Tâche ' + $FollowTask + ' supprimée.') ('  Task ' + $FollowTask + ' deleted.'))
             $actions++
         } else {
             # Sans gravité pour le son : la tâche ne fait rien une fois le module désenregistré.
-            Write-Host ('  ÉCHEC de la suppression de ' + $FollowTask + ' (code ' + $deleteCode + ').') -ForegroundColor Yellow
+            Write-Host (T ('  ÉCHEC de la suppression de ' + $FollowTask + ' (code ' + $deleteCode + ').') ('  FAILED to delete ' + $FollowTask + ' (code ' + $deleteCode + ').')) -ForegroundColor Yellow
         }
     } else {
-        Write-Host '  Aucune tâche planifiée.'
+        Write-Host (T '  Aucune tâche planifiée.' '  No scheduled task.')
     }
 }
 
 # --- 1. Sorties audio -----------------------------------------------------------------------
-Write-Host 'Étape 1 : recherche d''OpticalVolume sur les sorties audio…'
+Write-Host (T 'Étape 1 : recherche d''OpticalVolume sur les sorties audio…' 'Step 1: looking for OpticalVolume on audio outputs…')
 $render = Open-Key $RenderKey
 $guids = @()
 if ($render -ne $null) { $guids = $render.GetSubKeyNames(); $render.Close() }
@@ -206,11 +224,11 @@ foreach ($guid in $guids) {
         if ($n1) { $name = "$n1 ($n2) $guid" }
         $props.Close()
     }
-    Write-Host ('  Sortie ' + $name)
+    Write-Host ((T '  Sortie ' '  Output ') + $name)
 
     try {
         $fx = Open-FxWritable $guid
-        if ($fx -eq $null) { throw 'FxProperties introuvable' }
+        if ($fx -eq $null) { throw (T 'FxProperties introuvable' 'FxProperties not found') }
         try {
             $current = $fx.GetValue($FxEndpoint, $null, 'DoNotExpandEnvironmentNames')
             if (Test-ContainsOurs $current) {
@@ -221,24 +239,25 @@ foreach ($guid in $guids) {
                     foreach ($v in $ManagedValues) {
                         if ($absent -contains $v) {
                             $fx.DeleteValue($v, $false)
-                            Write-Host ('    ' + $v + ' : supprimée (absente à l''origine)')
+                            Write-Host ('    ' + $v + (T ' : supprimée (absente à l''origine)' ': deleted (not present originally)'))
                         } elseif (($v -eq $FxEndpoint) -and (Test-HasValue $backup $v) -and
                                   -not (Test-ClsidRestorable ($backup.GetValue($v, $null, 'DoNotExpandEnvironmentNames')))) {
                             # Effet d'origine désinstallé depuis : ne pas pointer vers un CLSID non enregistré.
                             $fx.DeleteValue($v, $false)
-                            Write-Host ('    ' + $v + ' : supprimée (effet d''origine ' + $backup.GetValue($v) + ' plus enregistré)')
+                            Write-Host ('    ' + $v + (T (' : supprimée (effet d''origine ' + $backup.GetValue($v) + ' plus enregistré)') (': deleted (original effect ' + $backup.GetValue($v) + ' is no longer registered)')))
                         } elseif (Test-HasValue $backup $v) {
                             Copy-RegValue $backup $fx $v
-                            Write-Host ('    ' + $v + ' : valeur d''origine restaurée (' + (($backup.GetValue($v, $null, 'DoNotExpandEnvironmentNames')) -join ', ') + ')')
+                            $origine = ($backup.GetValue($v, $null, 'DoNotExpandEnvironmentNames')) -join ', '
+                            Write-Host ('    ' + $v + (T (' : valeur d''origine restaurée (' + $origine + ')') (': original value restored (' + $origine + ')')))
                         } elseif ($v -eq $FxEndpoint) {
                             $fx.DeleteValue($v, $false)
-                            Write-Host ('    ' + $v + ' : supprimée (sauvegarde incomplète)')
+                            Write-Host ('    ' + $v + (T ' : supprimée (sauvegarde incomplète)' ': deleted (incomplete backup)'))
                         }
                     }
                     $backup.Close()
                 } else {
                     $fx.DeleteValue($FxEndpoint, $false)
-                    Write-Host ('    ' + $FxEndpoint + ' : supprimée (pas de sauvegarde)')
+                    Write-Host ('    ' + $FxEndpoint + (T ' : supprimée (pas de sauvegarde)' ': deleted (no backup)'))
                 }
                 $actions++
             }
@@ -251,10 +270,10 @@ foreach ($guid in $guids) {
                     $kept = @($data | Where-Object { $_.Trim() -ine $OurClsid })
                     if ($kept.Count -eq 0) { $fx.DeleteValue($n, $false) }
                     else { $fx.SetValue($n, [string[]]$kept, [Microsoft.Win32.RegistryValueKind]::MultiString) }
-                    Write-Host ('    ' + $n + ' : OpticalVolume retiré de la liste')
+                    Write-Host ('    ' + $n + (T ' : OpticalVolume retiré de la liste' ': OpticalVolume removed from the list'))
                 } else {
                     $fx.DeleteValue($n, $false)
-                    Write-Host ('    ' + $n + ' : supprimée')
+                    Write-Host ('    ' + $n + (T ' : supprimée' ': deleted'))
                 }
                 $actions++
             }
@@ -262,18 +281,18 @@ foreach ($guid in $guids) {
             $fx.Close()
         }
     } catch {
-        Write-Host ('    ÉCHEC : ' + $_.Exception.Message) -ForegroundColor Red
+        Write-Host ((T '    ÉCHEC : ' '    FAILED: ') + $_.Exception.Message) -ForegroundColor Red
         $errors++
     }
 }
-if ($actions -eq 0 -and $errors -eq 0) { Write-Host '  Aucune sortie ne contient OpticalVolume.' }
+if ($actions -eq 0 -and $errors -eq 0) { Write-Host (T '  Aucune sortie ne contient OpticalVolume.' '  No output contains OpticalVolume.') }
 
 # --- 2. Service audio -------------------------------------------------------------------------
-Write-Host 'Étape 2 : redémarrage du service audio…'
+Write-Host (T 'Étape 2 : redémarrage du service audio…' 'Step 2: restarting the audio service…')
 if ($Simulation) {
-    Write-Host '  Simulation : service audio non redémarré.'
+    Write-Host (T '  Simulation : service audio non redémarré.' '  Simulation: audio service not restarted.')
 } elseif ($errors -gt 0) {
-    Write-Host '  Ignoré : des sorties n''ont pas pu être nettoyées.' -ForegroundColor Yellow
+    Write-Host (T '  Ignoré : des sorties n''ont pas pu être nettoyées.' '  Skipped: some outputs couldn''t be cleaned up.') -ForegroundColor Yellow
 } else {
     try {
         $svc = Get-Service -Name $ServiceName
@@ -282,26 +301,26 @@ if ($Simulation) {
         foreach ($d in $dependents) {
             if ((Get-Service -Name $d).Status -eq 'Stopped') { Start-Service -Name $d -ErrorAction SilentlyContinue }
         }
-        Write-Host '  Service audio redémarré.'
+        Write-Host (T '  Service audio redémarré.' '  Audio service restarted.')
     } catch {
-        Write-Host ('  ÉCHEC : ' + $_.Exception.Message) -ForegroundColor Red
-        Write-Host '  Redémarrez Windows pour terminer.' -ForegroundColor Yellow
+        Write-Host ((T '  ÉCHEC : ' '  FAILED: ') + $_.Exception.Message) -ForegroundColor Red
+        Write-Host (T '  Redémarrez Windows pour terminer.' '  Restart Windows to finish.') -ForegroundColor Yellow
         $errors++
     }
 }
 
 # --- 3. Clés de registre ----------------------------------------------------------------------
-Write-Host 'Étape 3 : suppression de l''enregistrement du module…'
+Write-Host (T 'Étape 3 : suppression de l''enregistrement du module…' 'Step 3: removing the module registration…')
 if ($errors -gt 0) {
     # Une sortie peut encore pointer vers le module : on garde son enregistrement COM.
-    Write-Host '  Ignoré : des erreurs ont eu lieu, l''enregistrement est conservé.' -ForegroundColor Yellow
+    Write-Host (T '  Ignoré : des erreurs ont eu lieu, l''enregistrement est conservé.' '  Skipped: errors occurred, so the registration is kept.') -ForegroundColor Yellow
 } else {
     foreach ($k in ($ComKeys + $ProductKey)) {
         $existing = Open-Key $k
         if ($existing -ne $null) {
             $existing.Close()
             $Root.DeleteSubKeyTree($Prefix + $k, $false)
-            Write-Host ('  Supprimée : ' + $k)
+            Write-Host ((T '  Supprimée : ' '  Deleted: ') + $k)
             $actions++
         }
     }
@@ -310,10 +329,10 @@ if ($errors -gt 0) {
 # --- Résumé -----------------------------------------------------------------------------------
 Write-Host ''
 if ($errors -eq 0) {
-    Write-Host ('Terminé : ' + $actions + ' modification(s). Les fichiers de C:\Program Files\OpticalVolume et de C:\ProgramData\OpticalVolume sont conservés.') -ForegroundColor Green
+    Write-Host (T ('Terminé : ' + $actions + ' modification(s). Les fichiers de C:\Program Files\OpticalVolume et de C:\ProgramData\OpticalVolume sont conservés.') ('Done: ' + $actions + ' change(s). The files in C:\Program Files\OpticalVolume and C:\ProgramData\OpticalVolume are kept.')) -ForegroundColor Green
     $code = 0
 } else {
-    Write-Host ('Terminé avec ' + $errors + ' erreur(s) et ' + $actions + ' modification(s).') -ForegroundColor Red
+    Write-Host (T ('Terminé avec ' + $errors + ' erreur(s) et ' + $actions + ' modification(s).') ('Finished with ' + $errors + ' error(s) and ' + $actions + ' change(s).')) -ForegroundColor Red
     $code = 1
 }
 Wait-Enter

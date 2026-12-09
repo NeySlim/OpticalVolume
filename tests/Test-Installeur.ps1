@@ -107,7 +107,11 @@ $expected = @(
     @('DisableDirPage=yes', 'pas de choix de dossier'),
     @('ArchitecturesInstallIn64BitMode=x64compatible', 'mode 64 bits'),
     @('WizardStyle=modern dynamic', 'style modern dynamic'),
+    @('Name: "en"; MessagesFile: "compiler:Default.isl"', 'anglais, langue par défaut'),
     @('MessagesFile: "compiler:Languages\French.isl"', 'français'),
+    @('LanguageDetectionMethod=uilanguage', 'langue choisie d''après celle de Windows'),
+    @('ShowLanguageDialog=no', 'pas de page de choix de la langue'),
+    @('Comment: "{cm:OvCommentaire}"', 'commentaire du raccourci traduit'),
     @('SetupIconFile={#OvLogo}\OpticalVolume.ico', 'icône du setup'),
     @('Inno-145.png', 'images de l''assistant selon le DPI'),
     @('AppMutex=OpticalVolume.Interface,Global\OpticalVolume.Moteur', 'AppMutex : appli et moteur'),
@@ -125,6 +129,26 @@ foreach ($e in $expected) {
     Assert-True ($text.Contains($e[0])) $e[1] "attendu : $($e[0])"
 }
 Assert-True (-not $text.Contains('RegDeleteKeyIncludingSubkeys')) 'aucune suppression de clé de registre par Inno'
+# Langues : « en » en premier (langue par défaut), chaque message propre au script dans les deux
+# langues, et tout message cité par {cm:…} ou CustomMessage('…') défini.
+$langues = @([regex]::Matches($text, '(?m)^Name: "(\w+)"; MessagesFile:') | ForEach-Object { $_.Groups[1].Value })
+Assert-True (($langues -join ',') -eq 'en,fr') '[Languages] : en puis fr' ($langues -join ',')
+$messagesEn = @([regex]::Matches($text, '(?m)^en\.(\w+)=') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+$messagesFr = @([regex]::Matches($text, '(?m)^fr\.(\w+)=') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+Assert-True ($messagesEn.Count -gt 0 -and (($messagesEn -join ',') -eq ($messagesFr -join ','))) "CustomMessages : mêmes noms en anglais et en français ($($messagesEn.Count))" ("en : " + ($messagesEn -join ',') + " ; fr : " + ($messagesFr -join ','))
+$cites = @([regex]::Matches($text, '\{cm:(\w+)\}|CustomMessage\(''(\w+)''\)') | ForEach-Object { "$($_.Groups[1].Value)$($_.Groups[2].Value)" } | Sort-Object -Unique)
+$absents = @($cites | Where-Object { $messagesEn -notcontains $_ })
+Assert-True ($cites.Count -gt 0 -and $absents.Count -eq 0) "messages cités par le script tous définis ($($cites.Count))" ($absents -join ', ')
+$enLignes = @([regex]::Matches($text, '(?m)^en\.\w+=(.*)$') | ForEach-Object { $_.Groups[1].Value })
+$accents = @($enLignes | Where-Object { $_ -match '[àâçéèêëîïôûùüÿœÀÂÇÉÈÊËÎÏÔÛÙÜ«»]' })
+Assert-True ($accents.Count -eq 0) 'messages anglais sans accent ni guillemet français' ($accents -join ' | ')
+foreach ($nom in $messagesEn) {
+    $en = [regex]::Match($text, "(?m)^en\.$nom=(.*)$").Groups[1].Value
+    $fr = [regex]::Match($text, "(?m)^fr\.$nom=(.*)$").Groups[1].Value
+    $pe = (@([regex]::Matches($en, '%\d') | ForEach-Object Value | Sort-Object -Unique)) -join ''
+    $pf = (@([regex]::Matches($fr, '%\d') | ForEach-Object Value | Sort-Object -Unique)) -join ''
+    Assert-True ($pe -eq $pf) "$nom : mêmes paramètres %1, %2… dans les deux langues" "en « $pe », fr « $pf »"
+}
 # Une ligne de [Code] qui commence par « [ » serait prise pour une section par ISCC.
 $codePart = ''
 $i = $text.IndexOf('[Code]')

@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <!-- Page (XAML, x:Uid). Anglais : langue par défaut (repli) ; mêmes clés et mêmes paramètres que fr-FR (tests/Logique). -->
+  <data name="BarreTitre.Title" xml:space="preserve"><value>OpticalVolume</value></data>
+  <data name="EnTete.Text" xml:space="preserve"><value>Windows volume for optical output</value></data>
+  <data name="Introduction.Text" xml:space="preserve"><value>On a digital output (optical, HDMI, USB), Windows often leaves volume control to the connected device. OpticalVolume makes the Windows volume slider act directly on the audio it sends.</value></data>
+  <data name="SectionSorties.Text" xml:space="preserve"><value>Outputs</value></data>
+  <data name="AucuneSortie.Text" xml:space="preserve"><value>No audio outputs with hardware volume were found.</value></data>
+  <data name="AutresSortiesTitre.Text" xml:space="preserve"><value>Other outputs</value></data>
+  <data name="AutresSortiesDescription.Text" xml:space="preserve"><value>Outputs whose volume Windows already controls, or that are disabled or not present.</value></data>
+  <data name="SectionReglages.Text" xml:space="preserve"><value>Settings</value></data>
+  <data name="SuiviTitre.Text" xml:space="preserve"><value>Reapply automatically</value></data>
+  <data name="SuiviDescription.Text" xml:space="preserve"><value>If the device moves to another USB port or a Windows update removes it, OpticalVolume turns itself back on.</value></data>
+  <data name="SectionDiagnostic.Text" xml:space="preserve"><value>Diagnostics</value></data>
+  <data name="DiagnosticTitre.Text" xml:space="preserve"><value>Diagnostics</value></data>
+  <data name="DiagnosticDescription.Text" xml:space="preserve"><value>For troubleshooting a problem with the audio module.</value></data>
+  <data name="JournalTitre.Text" xml:space="preserve"><value>Audio module diagnostic log</value></data>
+  <data name="BoutonDossierJournal.Content" xml:space="preserve"><value>Open log folder</value></data>
+  <data name="BoutonRapport.Content" xml:space="preserve"><value>Copy diagnostic report</value></data>
+  <data name="BoutonRedemarrer.Content" xml:space="preserve"><value>Restart audio</value></data>
+  <data name="SectionAPropos.Text" xml:space="preserve"><value>About</value></data>
+  <data name="AProposSecoursPhrase.Text" xml:space="preserve"><value>Use this if audio stops working after a change.</value></data>
+  <data name="BoutonDossierDonnees.Content" xml:space="preserve"><value>Open data folder</value></data>
+  <data name="BoutonDesinstaller.Content" xml:space="preserve"><value>Uninstall…</value></data>
+  <data name="InterrupteurSuivi.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Reapply automatically</value></data>
+  <data name="InterrupteurJournal.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Audio module diagnostic log</value></data>
+  <!-- Code : libellés -->
+  <data name="LibelleActive" xml:space="preserve"><value>On</value></data>
+  <data name="LibelleDesactive" xml:space="preserve"><value>Off</value></data>
+  <data name="ComprendAussiFormat" xml:space="preserve"><value>Also includes: {0}</value></data>
+  <data name="CouverturePartielleFormat" xml:space="preserve"><value>On for {0} of the {1} outputs on this device.</value></data>
+  <data name="NomAccessibleFormat" xml:space="preserve"><value>Windows volume for {0}</value></data>
+  <data name="SousTitreDemo" xml:space="preserve"><value>Demo</value></data>
+  <data name="SousTitreSimulation" xml:space="preserve"><value>Simulation</value></data>
+  <data name="LienProprietes" xml:space="preserve"><value>Open output properties</value></data>
+  <!-- États d'une sortie (§ 4.5) -->
+  <data name="EtatEfface" xml:space="preserve"><value>Windows removed OpticalVolume from this output, probably during a driver update.</value></data>
+  <data name="EtatComposite" xml:space="preserve"><value>This output's driver uses an effects configuration that OpticalVolume can't change.</value></data>
+  <data name="EtatAmeliorationsDesactivees" xml:space="preserve"><value>Audio enhancements are turned off for this output, so OpticalVolume can't work.</value></data>
+  <data name="EtatOccupeFormat" xml:space="preserve"><value>Another audio effect is using the slot: {0}. It will be backed up and replaced.</value></data>
+  <data name="EtatAttenteActivation" xml:space="preserve"><value>On — takes effect when audio restarts.</value></data>
+  <data name="EtatAttenteRetrait" xml:space="preserve"><value>Off — takes effect when audio restarts.</value></data>
+  <data name="EtatSecours" xml:space="preserve"><value>Active, but the Windows volume couldn't be read: using a 30 dB fallback attenuation.</value></data>
+  <data name="EtatActif" xml:space="preserve"><value>Active — the Windows volume slider controls this output.</value></data>
+  <data name="EtatAncienneVersion" xml:space="preserve"><value>Active (older module version) — the new version loads when audio restarts.</value></data>
+  <data name="EtatVeille" xml:space="preserve"><value>On — idle until something plays on this output.</value></data>
+  <data name="EtatDebrancheeActivee" xml:space="preserve"><value>Unplugged — OpticalVolume will apply when it's plugged back in.</value></data>
+  <data name="EtatNonInstalle" xml:space="preserve"><value>Off — this output's volume depends on the connected device.</value></data>
+  <data name="EtatVolumeLogiciel" xml:space="preserve"><value>Windows already controls the volume of this output.</value></data>
+  <data name="EtatDebranchee" xml:space="preserve"><value>Unplugged</value></data>
+  <data name="EtatDesactivee" xml:space="preserve"><value>Disabled</value></data>
+  <data name="EtatAbsente" xml:space="preserve"><value>Not present</value></data>
+  <!-- Précision d'une sortie sœur dans « Comprend aussi : … » (§ 4.4) -->
+  <data name="PrecisionDebranche" xml:space="preserve"><value>unplugged</value></data>
+  <data name="PrecisionDesactive" xml:space="preserve"><value>disabled</value></data>
+  <data name="PrecisionAbsent" xml:space="preserve"><value>not present</value></data>
+  <!-- Ligne de niveau (§ 4.5, § 11.1) -->
+  <data name="NiveauFormat" xml:space="preserve"><value>Applied level: {0} dB</value></data>
+  <data name="NiveauSourdine" xml:space="preserve"><value>Applied level: silent (muted)</value></data>
+  <data name="NiveauMaximum" xml:space="preserve"><value>Applied level: 0 dB (maximum)</value></data>
+  <data name="NiveauPlafondFormat" xml:space="preserve"><value>Applied level: {0} dB (maximum level {1} dB)</value></data>
+  <!-- Niveau maximal (§ 11.1) -->
+  <data name="PlafondTitre" xml:space="preserve"><value>Maximum level</value></data>
+  <data name="PlafondAucun" xml:space="preserve"><value>No limit</value></data>
+  <data name="PlafondValeurFormat" xml:space="preserve"><value>{0} dB</value></data>
+  <data name="PlafondDescriptionFormat" xml:space="preserve"><value>At 100%, this output stays {0} dB below its maximum level. Useful for protecting powerful speakers.</value></data>
+  <!-- InfoBars (§ 4.6) -->
+  <data name="IbAttenteTitre" xml:space="preserve"><value>Audio restart required</value></data>
+  <data name="IbAttenteMessage" xml:space="preserve"><value>Some changes are waiting for audio to restart. Sound will stop for a few seconds in all apps.</value></data>
+  <data name="IbAttenteBouton" xml:space="preserve"><value>Restart audio</value></data>
+  <data name="IbModuleAbsentTitre" xml:space="preserve"><value>Audio module missing</value></data>
+  <data name="IbModuleAbsentMessage" xml:space="preserve"><value>The OpticalVolume audio module can't be found. Reinstall OpticalVolume.</value></data>
+  <data name="IbEffaceTitre" xml:space="preserve"><value>Windows removed OpticalVolume</value></data>
+  <data name="IbEffaceMessageFormat" xml:space="preserve"><value>Windows removed OpticalVolume from {0}, probably during a driver update.</value></data>
+  <data name="IbEffaceBouton" xml:space="preserve"><value>Turn back on</value></data>
+  <data name="IbAnnuleTitre" xml:space="preserve"><value>Action canceled</value></data>
+  <data name="IbAnnuleMessage" xml:space="preserve"><value>Administrator permission wasn't granted.</value></data>
+  <data name="IbErreurTitre" xml:space="preserve"><value>Couldn't complete the action</value></data>
+  <data name="IbErreurBouton" xml:space="preserve"><value>Copy details</value></data>
+  <data name="ErreurDetailsFormat" xml:space="preserve"><value>Details: {0}</value></data>
+  <data name="IbConserveTitre" xml:space="preserve"><value>Module kept</value></data>
+  <data name="IbConserveMessageFormat" xml:space="preserve"><value>A previous uninstall couldn't restore all outputs. The module is kept in {0}.</value></data>
+  <data name="IbSuccesTitre" xml:space="preserve"><value>Done</value></data>
+  <data name="IbSuccesMessage" xml:space="preserve"><value>The setting was applied.</value></data>
+  <data name="RapportCopie" xml:space="preserve"><value>Report copied to the clipboard.</value></data>
+  <!-- Messages selon le code de sortie du moteur (§ 4.6) -->
+  <data name="ErreurCode1" xml:space="preserve"><value>An unexpected error occurred.</value></data>
+  <data name="ErreurCode3" xml:space="preserve"><value>This output uses an unsupported effects configuration.</value></data>
+  <data name="ErreurCode4" xml:space="preserve"><value>This output no longer exists.</value></data>
+  <data name="ErreurCode5" xml:space="preserve"><value>Access denied. This action requires administrator rights.</value></data>
+  <data name="ErreurCode6" xml:space="preserve"><value>The audio module isn't registered. Reinstall OpticalVolume.</value></data>
+  <data name="ErreurCode8" xml:space="preserve"><value>The setting was saved, but audio couldn't be restarted. Restart Windows to apply it.</value></data>
+  <data name="ErreurCode9" xml:space="preserve"><value>Internal error: the engine rejected the arguments.</value></data>
+  <data name="ErreurCode11" xml:space="preserve"><value>Another OpticalVolume action is in progress. Try again in a moment.</value></data>
+  <data name="ErreurCodeAutreFormat" xml:space="preserve"><value>The engine returned code {0}.</value></data>
+  <!-- Dialogues (§ 4.7) -->
+  <data name="DlgActiverTitreFormat" xml:space="preserve"><value>Turn on OpticalVolume for “{0}”?</value></data>
+  <data name="DlgActiverCorps" xml:space="preserve"><value>The Windows volume slider will control this output. The change takes effect when audio restarts, which stops sound for a few seconds in all apps.</value></data>
+  <data name="DlgActiverOccupeFormat" xml:space="preserve"><value>The effect “{0}” is already using the slot. It will be backed up and replaced, then restored if you turn off OpticalVolume.</value></data>
+  <data name="DlgActiverGroupeFormat" xml:space="preserve"><value>The other outputs on this device will also be turned on: {0}.</value></data>
+  <data name="DlgActiverPrincipal" xml:space="preserve"><value>Turn on and restart audio</value></data>
+  <data name="DlgActiverSecondaire" xml:space="preserve"><value>Turn on without restarting</value></data>
+  <data name="DlgAnnuler" xml:space="preserve"><value>Cancel</value></data>
+  <data name="DlgDesactiverTitreFormat" xml:space="preserve"><value>Turn off OpticalVolume for “{0}”?</value></data>
+  <data name="DlgDesactiverCorps" xml:space="preserve"><value>This output's volume will depend on the connected device again. Turn down your amplifier before restarting audio.</value></data>
+  <data name="DlgDesactiverPrincipal" xml:space="preserve"><value>Turn off and restart audio</value></data>
+  <data name="DlgDesactiverSecondaire" xml:space="preserve"><value>Turn off without restarting</value></data>
+  <data name="DlgRedemarrerTitre" xml:space="preserve"><value>Restart audio?</value></data>
+  <data name="DlgRedemarrerCorps" xml:space="preserve"><value>Sound will stop for a few seconds in all apps.</value></data>
+  <data name="DlgRedemarrerPrincipal" xml:space="preserve"><value>Restart audio</value></data>
+  <data name="DlgDesinstallerTitre" xml:space="preserve"><value>Uninstall OpticalVolume?</value></data>
+  <data name="DlgDesinstallerCorps" xml:space="preserve"><value>The uninstaller will open. It restores the original settings of all outputs, then removes OpticalVolume.</value></data>
+  <data name="DlgDesinstallerPrincipal" xml:space="preserve"><value>Uninstall</value></data>
+  <data name="DlgJournalActiverTitre" xml:space="preserve"><value>Turn on the diagnostic log?</value></data>
+  <data name="DlgJournalDesactiverTitre" xml:space="preserve"><value>Turn off the diagnostic log?</value></data>
+  <data name="DlgJournalCorps" xml:space="preserve"><value>The change takes effect when audio restarts, which stops sound for a few seconds in all apps.</value></data>
+  <!-- Diagnostic et À propos (§ 4.8) -->
+  <data name="JournalDescriptionFormat" xml:space="preserve"><value>Records module loading and its exchanges with Windows in the Application log and in {0}. Normally off. Takes effect when audio restarts.</value></data>
+  <data name="AProposVersionFormat" xml:space="preserve"><value>OpticalVolume {0}</value></data>
+  <data name="AProposModuleFormat" xml:space="preserve"><value>Audio module: {0}</value></data>
+  <data name="AProposModuleAbsent" xml:space="preserve"><value>Audio module: not registered</value></data>
+  <data name="AProposSecoursFormat" xml:space="preserve"><value>Recovery script: {0}</value></data>
+  <!-- Accessibilité (§ 4.9) -->
+  <data name="AnnonceActiveFormat" xml:space="preserve"><value>Turned on for {0}.</value></data>
+  <data name="AnnonceDesactiveFormat" xml:space="preserve"><value>Turned off for {0}.</value></data>
+  <!-- Ligne de commande (sortie d'erreur) -->
+  <data name="ArgumentRefuseFormat" xml:space="preserve"><value>Invalid argument: {0}</value></data>
+  <data name="OptionInconnueFormat" xml:space="preserve"><value>Invalid argument: unknown option {0}</value></data>
+  <!-- Données fictives du mode démonstration : noms de sorties tels que Windows les afficherait -->
+  <data name="DemoHautParleurs" xml:space="preserve"><value>Speakers</value></data>
+  <data name="DemoCasque" xml:space="preserve"><value>Headphones</value></data>
+  <data name="DemoAmpli" xml:space="preserve"><value>Living room amp</value></data>
+  <data name="DemoSortieNumerique" xml:space="preserve"><value>Digital Output</value></data>
+  <data name="DemoEnceintesBureau" xml:space="preserve"><value>Desk speakers</value></data>
+  <data name="DemoEnceintesTv" xml:space="preserve"><value>TV speakers</value></data>
+  <data name="DemoMoniteur" xml:space="preserve"><value>Monitor</value></data>
+  <data name="DemoRecepteur" xml:space="preserve"><value>AV receiver</value></data>
+  <data name="DemoDac" xml:space="preserve"><value>Optical DAC</value></data>
+  <data name="DemoCasqueJeu" xml:space="preserve"><value>Gaming headset</value></data>
+  <data name="DemoBarreSon" xml:space="preserve"><value>Soundbar</value></data>
+  <data name="DemoHautParleursDock" xml:space="preserve"><value>Dock speakers</value></data>
+  <data name="DemoSortieOptique" xml:space="preserve"><value>Optical output</value></data>
+  <data name="DemoSortieLigne" xml:space="preserve"><value>Line out 3-4</value></data>
+  <data name="DemoHautParleursPortable" xml:space="preserve"><value>Laptop speakers</value></data>
+  <data name="DemoCasqueBluetooth" xml:space="preserve"><value>Bluetooth headphones</value></data>
+  <data name="DemoSortieHdmi2" xml:space="preserve"><value>HDMI output 2</value></data>
+  <data name="DemoAncienneCarte" xml:space="preserve"><value>Old sound card</value></data>
+  <data name="DemoOptique" xml:space="preserve"><value>Optical</value></data>
+  <data name="DemoHautParleursInternes" xml:space="preserve"><value>Internal speakers</value></data>
+  <data name="DemoRapportFormat" xml:space="preserve"><value>OpticalVolume {0} (demo: sample data)</value></data>
+  <!-- Rapport de diagnostic (§ 4.8) : noms techniques, nombres et dates invariants -->
+  <data name="RapportLigneFormat" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="RapportEnTeteFormat" xml:space="preserve"><value>{0}:</value></data>
+  <data name="RapportSeparateur" xml:space="preserve"><value>; </value></data>
+  <data name="RapportTitreFormat" xml:space="preserve"><value>OpticalVolume diagnostic report — {0}</value></data>
+  <data name="RapportAppli" xml:space="preserve"><value>App</value></data>
+  <data name="RapportSimulationFormat" xml:space="preserve"><value>(simulation: {0})</value></data>
+  <data name="RapportCleProduit" xml:space="preserve"><value>Product key</value></data>
+  <data name="RapportPresente" xml:space="preserve"><value>present</value></data>
+  <data name="RapportAbsente" xml:space="preserve"><value>missing</value></data>
+  <data name="RapportVersionModule" xml:space="preserve"><value>Version (registered module)</value></data>
+  <data name="RapportFichierIntrouvable" xml:space="preserve"><value>(file not found)</value></data>
+  <data name="RapportDemarrageWindows" xml:space="preserve"><value>Windows startup</value></data>
+  <data name="RapportPendingIgnore" xml:space="preserve"><value>(before startup: ignored)</value></data>
+  <data name="RapportVariableTrace" xml:space="preserve"><value>OPTICALVOLUME_TRACE (system environment)</value></data>
+  <data name="RapportGuillemetsFormat" xml:space="preserve"><value>"{0}"</value></data>
+  <data name="RapportSortieFormat" xml:space="preserve"><value>Output {0} — {1} ({2})</value></data>
+  <data name="RapportParDefaut" xml:space="preserve"><value>(default)</value></data>
+  <data name="RapportCompositePresente" xml:space="preserve"><value>,15 present</value></data>
+  <data name="RapportCleAbsente" xml:space="preserve"><value>(key missing)</value></data>
+  <data name="RapportAmeliorations" xml:space="preserve"><value>Audio enhancements off</value></data>
+  <data name="RapportOui" xml:space="preserve"><value>yes</value></data>
+  <data name="RapportNon" xml:space="preserve"><value>no</value></data>
+  <data name="RapportPlafondFormat" xml:space="preserve"><value>ceiling: {0} tenths of a dB</value></data>
+  <data name="RapportVolumeFormat" xml:space="preserve"><value>Volume: hardware={0}; masterDb={1}; maxDb={2}; scalar={3}; muted={4}</value></data>
+  <data name="RapportFichierEtatFormat" xml:space="preserve"><value>Status file ({0}):</value></data>
+  <data name="RapportActif" xml:space="preserve"><value>active</value></data>
+  <data name="RapportInactif" xml:space="preserve"><value>inactive</value></data>
+  <!-- Détails techniques (« Copier les détails ») -->
+  <data name="MoteurIntrouvableFormat" xml:space="preserve"><value>{0} not found ({1}).</value></data>
+  <data name="MoteurAucunProcessus" xml:space="preserve"><value>Process.Start: no process.</value></data>
+  <data name="MoteurSansResultat" xml:space="preserve"><value>(no JSON result)</value></data>
+  <data name="MoteurAvertissementFormat" xml:space="preserve"><value>Warning: {0}</value></data>
+  <data name="MoteurVersionFormat" xml:space="preserve"><value>Engine {0}</value></data>
+  <data name="ErreurWin32Format" xml:space="preserve"><value>{0}: Win32 error {1} ({2})</value></data>
+  <data name="ErreurSimulationDesinstallation" xml:space="preserve"><value>Simulation: the uninstaller isn't started.</value></data>
+  <data name="ErreurUninstallStringFormat" xml:space="preserve"><value>UninstallString not found: {0}</value></data>
+</root>

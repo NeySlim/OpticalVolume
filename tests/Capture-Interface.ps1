@@ -3,8 +3,9 @@
     Captures PNG de l'interface en mode démonstration (docs/DESIGN-V2.md § 8.2).
 
 .DESCRIPTION
-    Lance OpticalVolume.exe --demo --capture <png> avec les options de thème, de taille,
-    d'Expander déplié et de dialogue rendu en ligne, une fois par capture. Chaque exécution
+    Lance OpticalVolume.exe --demo --capture <png> avec les options de langue (--lang fr, puis
+    --lang en pour les fichiers *-en.png), de thème, de taille, d'Expander déplié et de dialogue
+    rendu en ligne, une fois par capture. Chaque exécution
     rend 0 si le PNG est écrit. Ne lit ni n'écrit rien sur le système hors du dossier de sortie :
     le mode démonstration n'appelle jamais le moteur.
 
@@ -73,6 +74,31 @@ if ($PageComplete) {
         @{ Nom = 'dialogue-activer-sombre-520x480.png'; Options = @('--theme', 'dark', '--size', '520x480', '--dialog', 'activer') }
     )
 }
+# Les captures ci-dessus sont en français (--lang fr, quelle que soit la langue de Windows) ;
+# les mêmes en anglais (--lang en) portent le suffixe -en.
+foreach ($capture in $captures) { $capture.Options = @('--lang', 'fr') + $capture.Options }
+$anglais = @(
+    @{ Nom = 'demo-clair-880x760-en.png';         Options = @('--theme', 'light', '--size', '880x760') },
+    @{ Nom = 'demo-sombre-880x760-en.png';        Options = @('--theme', 'dark', '--size', '880x760') },
+    @{ Nom = 'demo-clair-520x480-en.png';         Options = @('--theme', 'light', '--size', '520x480') },
+    @{ Nom = 'diagnostic-clair-en.png';           Options = @('--theme', 'light', '--size', '880x760', '--expand', 'diagnostic') },
+    @{ Nom = 'autres-sorties-sombre-en.png';      Options = @('--theme', 'dark', '--size', '880x760', '--expand', 'autres') },
+    @{ Nom = 'dialogue-activer-clair-en.png';     Options = @('--theme', 'light', '--size', '880x760', '--dialog', 'activer') },
+    @{ Nom = 'dialogue-desactiver-sombre-en.png'; Options = @('--theme', 'dark', '--size', '880x760', '--dialog', 'desactiver') },
+    @{ Nom = 'dialogue-desinstaller-clair-en.png'; Options = @('--theme', 'light', '--size', '880x760', '--dialog', 'desinstaller') }
+)
+if ($PageComplete) {
+    $anglais += @(
+        @{ Nom = 'page-clair-880-en.png';          Options = @('--theme', 'light', '--size', '880x760', '--full-page') },
+        @{ Nom = 'page-diagnostic-sombre-880-en.png'; Options = @('--theme', 'dark', '--size', '880x760', '--full-page', '--expand', 'diagnostic') },
+        @{ Nom = 'page-autres-clair-880-en.png';   Options = @('--theme', 'light', '--size', '880x760', '--full-page', '--expand', 'autres') },
+        @{ Nom = 'page-clair-520-en.png';          Options = @('--theme', 'light', '--size', '520x480', '--full-page') },
+        @{ Nom = 'dialogue-redemarrer-sombre-en.png'; Options = @('--theme', 'dark', '--size', '880x760', '--dialog', 'redemarrer') },
+        @{ Nom = 'dialogue-activer-sombre-520x480-en.png'; Options = @('--theme', 'dark', '--size', '520x480', '--dialog', 'activer') }
+    )
+}
+foreach ($capture in $anglais) { $capture.Options = @('--lang', 'en') + $capture.Options }
+$captures += $anglais
 
 Write-Host "Exe    : $Exe"
 Write-Host "Sortie : $Sortie"

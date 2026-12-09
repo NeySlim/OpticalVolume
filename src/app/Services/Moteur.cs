@@ -63,7 +63,7 @@ internal sealed class Moteur
             return new ResultatAction
             {
                 Code = ExitCodes.Unexpected,
-                Details = RegistryNames.EngineExeName + " introuvable (" + AppContext.BaseDirectory + ").",
+                Details = Textes.Format("MoteurIntrouvableFormat", RegistryNames.EngineExeName, AppContext.BaseDirectory),
             };
         }
 
@@ -97,7 +97,7 @@ internal sealed class Moteur
             using Process? processus = Process.Start(demarrage);
             if (processus == null)
             {
-                return new ResultatAction { Code = ExitCodes.Unexpected, Details = "Process.Start : aucun processus." };
+                return new ResultatAction { Code = ExitCodes.Unexpected, Details = Textes.Get("MoteurAucunProcessus") };
             }
             await processus.WaitForExitAsync();
             code = processus.ExitCode;
@@ -108,7 +108,7 @@ internal sealed class Moteur
         }
         catch (Win32Exception ex)
         {
-            return new ResultatAction { Code = ExitCodes.Unexpected, Details = exe + " : " + ex.Message };
+            return new ResultatAction { Code = ExitCodes.Unexpected, Details = Textes.Format("RapportLigneFormat", exe, ex.Message) };
         }
 
         // Le fichier manque (moteur non élevé, arguments refusés…) : le code de sortie suffit.
@@ -151,16 +151,17 @@ internal sealed class Moteur
              .Append(" → code ").Append(code).AppendLine();
         if (r == null)
         {
-            texte.AppendLine("(pas de résultat JSON)");
+            texte.AppendLine(Textes.Get("MoteurSansResultat"));
             return texte.ToString().TrimEnd();
         }
+        // Messages du moteur (r.Message, s.Message, avertissements) : dans la langue du moteur.
         if (!string.IsNullOrEmpty(r.Message))
         {
             texte.AppendLine(r.Message);
         }
         foreach (ResultatSortieMoteur s in r.Endpoints)
         {
-            texte.Append(s.Id).Append(" : ").Append(s.Outcome).Append(" (").Append(s.ExitCode).Append(')');
+            texte.Append(Textes.Format("RapportLigneFormat", s.Id, s.Outcome)).Append(" (").Append(s.ExitCode).Append(')');
             if (!string.IsNullOrEmpty(s.Message))
             {
                 texte.Append(" — ").Append(s.Message);
@@ -169,9 +170,9 @@ internal sealed class Moteur
         }
         foreach (string avertissement in r.Warnings)
         {
-            texte.Append("Avertissement : ").AppendLine(avertissement);
+            texte.AppendLine(Textes.Format("MoteurAvertissementFormat", avertissement));
         }
-        texte.Append("Moteur ").Append(r.EngineVersion);
+        texte.Append(Textes.Format("MoteurVersionFormat", r.EngineVersion));
         return texte.ToString();
     }
 

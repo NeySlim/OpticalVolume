@@ -155,7 +155,14 @@ function Get-TreeMap($Key, [string]$Prefix = '') {
     $map["$Prefix|"] = 'clé'
     foreach ($n in $Key.GetValueNames()) { $map["$Prefix|$n"] = Format-Value $Key $n }
     foreach ($s in $Key.GetSubKeyNames()) {
-        $sub = $Key.OpenSubKey($s)
+        # Clé illisible sans élévation (Settings d'une installation réelle, § 11.1) : notée telle
+        # quelle, ce qui suffit à comparer l'état avant et après.
+        try {
+            $sub = $Key.OpenSubKey($s)
+        } catch [System.Security.SecurityException] {
+            $map["$Prefix\$s|"] = 'clé (lecture refusée)'
+            continue
+        }
         if ($null -ne $sub) {
             $child = Get-TreeMap $sub "$Prefix\$s"
             foreach ($k in $child.Keys) { $map[$k] = $child[$k] }

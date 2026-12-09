@@ -4,13 +4,26 @@ using Microsoft.Windows.ApplicationModel.Resources;
 
 namespace OpticalVolume.Modele;
 
-/// <summary>Accès aux chaînes de Strings/fr-FR/Resources.resw depuis le code (§ 4.10).</summary>
+/// <summary>
+/// Accès aux chaînes de Strings/&lt;langue&gt;/Resources.resw depuis le code (§ 4.10) : en-US par
+/// défaut, fr-FR pour un Windows en français (langue choisie dans Program.Main).
+/// </summary>
 public static class Textes
 {
     private static ResourceLoader? chargeur;
 
-    /// <summary>Culture des nombres affichés (« −23,5 »).</summary>
-    public static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("fr-FR");
+    /// <summary>Culture des nombres affichés : « −23,5 » en français, « −23.5 » en anglais.</summary>
+    public static CultureInfo Culture { get; private set; } = CultureInfo.GetCultureInfo(Langue.Anglais);
+
+    /// <summary>Langue de l'interface (fr-FR ou en-US).</summary>
+    public static string LangueChoisie { get; private set; } = Langue.Anglais;
+
+    /// <summary>Fixe la langue des nombres ; les chaînes suivent ApplicationLanguages.PrimaryLanguageOverride.</summary>
+    public static void DefinirLangue(string langue)
+    {
+        LangueChoisie = langue;
+        Culture = CultureInfo.GetCultureInfo(langue);
+    }
 
     private static ResourceLoader Chargeur
     {

@@ -37,6 +37,10 @@ internal static class Program
         TestsGroupes();
         Section("CalculEtat : InfoBars et À propos (§ 4.6, § 4.8)");
         TestsGlobaux();
+        Section("Langue de l'interface (--lang, langue d'affichage de Windows)");
+        TestsLangue();
+        Section("Ressources : en-US et fr-FR (mêmes clés, mêmes paramètres de format)");
+        TestsRessources();
 
         Console.WriteLine();
         Console.WriteLine(echecs == 0
@@ -487,5 +491,155 @@ internal static class Program
 
         e.Produit = new EtatProduit();
         Verifier(Calculer(e).VersionModule == null, "clé produit absente : « Module audio : non enregistré »");
+    }
+
+    // ------------------------------------------------------------------ langue
+
+    private static void TestsLangue()
+    {
+        foreach (string nom in new[] { "fr-FR", "fr-CA", "fr-BE", "fr-CH", "fr", "FR-fr" })
+        {
+            Egal(Langue.Francais, Langue.Choisir(null, nom), "Windows en " + nom + " → français");
+        }
+        foreach (string nom in new[] { "en-US", "en-GB", "de-DE", "es-ES", "fy-NL", "fur-IT", "", "frx" })
+        {
+            Egal(Langue.Anglais, Langue.Choisir(null, nom), "Windows en « " + nom + " » → anglais");
+        }
+        Egal(Langue.Anglais, Langue.Choisir(null, null), "langue inconnue → anglais");
+        Egal(Langue.Anglais, Langue.Choisir("en", "fr-FR"), "--lang en sur un Windows français → anglais");
+        Egal(Langue.Francais, Langue.Choisir("fr", "en-US"), "--lang fr sur un Windows anglais → français");
+        Egal("−6,0", Db(-6.0, Langue.Francais), "nombres en français : « −6,0 »");
+        Egal("−6.0", Db(-6.0, Langue.Anglais), "nombres en anglais : « −6.0 »");
+        Egal("23,5", Db(23.5, Langue.Francais), "virgule décimale en français");
+        Egal("23.5", Db(23.5, Langue.Anglais), "point décimal en anglais");
+    }
+
+    /// <summary>Même mise en forme que Textes.Decibels (N1 et vrai signe moins) dans une culture donnée.</summary>
+    private static string Db(double db, string langue)
+    {
+        double arrondi = Math.Round(db, 1, MidpointRounding.AwayFromZero);
+        string absolu = Math.Abs(arrondi).ToString("N1", CultureInfo.GetCultureInfo(langue));
+        return arrondi < 0 ? "−" + absolu : absolu;
+    }
+
+    // ------------------------------------------------------------------ ressources
+
+    private static void TestsRessources()
+    {
+        string? dossier = DossierChaines();
+        Verifier(dossier != null, "src\\app\\Strings trouvé depuis " + AppContext.BaseDirectory);
+        if (dossier == null)
+        {
+            return;
+        }
+        var langues = System.IO.Directory.GetDirectories(dossier).Select(System.IO.Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToList();
+        Verifier(langues.SequenceEqual(new[] { "en-US", "fr-FR" }), "deux langues : en-US et fr-FR", string.Join(", ", langues));
+        Dictionary<string, string>? en = LireResw(System.IO.Path.Combine(dossier, "en-US", "Resources.resw"));
+        Dictionary<string, string>? fr = LireResw(System.IO.Path.Combine(dossier, "fr-FR", "Resources.resw"));
+        if (en == null || fr == null)
+        {
+            return;
+        }
+        var manquantesEn = fr.Keys.Except(en.Keys).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var manquantesFr = en.Keys.Except(fr.Keys).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        Verifier(manquantesEn.Count == 0, "toutes les clés fr-FR existent en en-US (" + fr.Count + " clés)", string.Join(", ", manquantesEn));
+        Verifier(manquantesFr.Count == 0, "toutes les clés en-US existent en fr-FR (" + en.Count + " clés)", string.Join(", ", manquantesFr));
+
+        var parametres = new List<string>();
+        var vides = new List<string>();
+        foreach (string cle in en.Keys.Intersect(fr.Keys))
+        {
+            if (Parametres(en[cle]) != Parametres(fr[cle]))
+            {
+                parametres.Add(cle + " (en " + Parametres(en[cle]) + ", fr " + Parametres(fr[cle]) + ")");
+            }
+            if (en[cle].Trim().Length == 0 || fr[cle].Trim().Length == 0)
+            {
+                vides.Add(cle);
+            }
+        }
+        Verifier(parametres.Count == 0, "mêmes paramètres {0}, {1}… dans les deux langues", string.Join(" ; ", parametres));
+        Verifier(vides.Count == 0, "aucune valeur vide", string.Join(", ", vides));
+        Verifier(en.Keys.All(k => k.EndsWith("Format", StringComparison.Ordinal) == (Parametres(en[k]).Length > 0)
+                                  || k.Contains('.')),
+            "une clé de code a des paramètres si et seulement si son nom finit par « Format »",
+            string.Join(", ", en.Keys.Where(k => !k.Contains('.') && k.EndsWith("Format", StringComparison.Ordinal) != (Parametres(en[k]).Length > 0))));
+
+        // Format sans exception avec autant d'arguments que de paramètres (accolades équilibrées).
+        var invalides = new List<string>();
+        foreach (var (langue, table) in new[] { ("en-US", en), ("fr-FR", fr) })
+        {
+            foreach (KeyValuePair<string, string> paire in table)
+            {
+                if (!paire.Key.EndsWith("Format", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                try
+                {
+                    string.Format(CultureInfo.InvariantCulture, paire.Value, new object[] { "a", "b", "c", "d", "e" });
+                }
+                catch (FormatException)
+                {
+                    invalides.Add(langue + "/" + paire.Key);
+                }
+            }
+        }
+        Verifier(invalides.Count == 0, "chaque *Format se met en forme sans erreur", string.Join(", ", invalides));
+
+        // L'anglais ne contient aucun caractère propre au français (oubli de traduction).
+        var accents = en.Where(p => p.Value.IndexOfAny("àâçéèêëîïôûùüÿœÀÂÇÉÈÊËÎÏÔÛÙÜ«»".ToCharArray()) >= 0).Select(p => p.Key).ToList();
+        Verifier(accents.Count == 0, "en-US : aucun accent ni guillemet français", string.Join(", ", accents));
+    }
+
+    /// <summary>Paramètres de format d'une chaîne, triés et dédoublonnés : « {0}{1} ».</summary>
+    private static string Parametres(string valeur)
+    {
+        var numeros = System.Text.RegularExpressions.Regex.Matches(valeur, @"\{(\d+)(?:[,:][^}]*)?\}")
+            .Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).Distinct().OrderBy(n => n);
+        return string.Concat(numeros.Select(n => "{" + n + "}"));
+    }
+
+    /// <summary>Clé → valeur des éléments data d'un .resw, ou null s'il est illisible (vérification en échec).</summary>
+    private static Dictionary<string, string>? LireResw(string chemin)
+    {
+        try
+        {
+            var doc = System.Xml.Linq.XDocument.Load(chemin);
+            var table = new Dictionary<string, string>(StringComparer.Ordinal);
+            var doublons = new List<string>();
+            foreach (System.Xml.Linq.XElement data in doc.Root!.Elements("data"))
+            {
+                string cle = (string?)data.Attribute("name") ?? string.Empty;
+                if (!table.TryAdd(cle, (string?)data.Element("value") ?? string.Empty))
+                {
+                    doublons.Add(cle);
+                }
+            }
+            Verifier(doublons.Count == 0, chemin.Substring(chemin.Length - "xx-XX\\Resources.resw".Length) + " : XML valide, aucune clé en double",
+                string.Join(", ", doublons));
+            return table;
+        }
+        catch (Exception ex)
+        {
+            Verifier(false, chemin + " lisible", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>src\app\Strings, retrouvé en remontant depuis le dossier de l'exe (build\bin\logique\…).</summary>
+    private static string? DossierChaines()
+    {
+        var dossier = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dossier != null)
+        {
+            string candidat = System.IO.Path.Combine(dossier.FullName, "src", "app", "Strings");
+            if (System.IO.Directory.Exists(candidat))
+            {
+                return candidat;
+            }
+            dossier = dossier.Parent;
+        }
+        return null;
     }
 }

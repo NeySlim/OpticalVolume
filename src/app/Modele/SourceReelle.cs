@@ -97,9 +97,8 @@ internal sealed class SourceReelle : ISourceEtat, IDisposable
                            : erreur == Natif.ERROR_ACCESS_DENIED ? ExitCodes.AccessDenied
                            : ExitCodes.Unexpected;
             if (code == ExitCodes.Success) code = codeSortie;
-            erreurs.Append(CheminSettings(id)).Append('\\').Append(RegistryNames.CeilingValue)
-                   .Append(" : erreur Win32 ").Append(erreur).Append(" (").Append(new System.ComponentModel.Win32Exception(erreur).Message)
-                   .AppendLine(")");
+            erreurs.AppendLine(Textes.Format("ErreurWin32Format", CheminSettings(id) + "\\" + RegistryNames.CeilingValue,
+                   erreur, new System.ComponentModel.Win32Exception(erreur).Message));
         }
         return Task.FromResult(new ResultatAction { Code = code, Details = erreurs.Length > 0 ? erreurs.ToString().TrimEnd() : null });
     }
@@ -142,53 +141,64 @@ internal sealed class SourceReelle : ISourceEtat, IDisposable
     {
         var t = new StringBuilder();
         EtatProduit p = e.Produit;
-        t.AppendLine("Rapport de diagnostic OpticalVolume — " + DateTime.UtcNow.ToString(RegistryNames.UtcFormat, CultureInfo.InvariantCulture));
-        t.AppendLine("Appli : " + e.VersionAppli + (chemins.Simulated ? " (simulation : " + chemins.SimulationFolder + ")" : string.Empty));
-        t.AppendLine("Windows : " + Environment.OSVersion.VersionString);
-        t.AppendLine("Clé produit : " + (p.ProductKeyPresent ? "présente" : "absente"));
-        t.AppendLine("Version (module enregistré) : " + (p.Version ?? "—"));
-        t.AppendLine("InstallDir : " + (p.InstallDir ?? "—"));
-        t.AppendLine("ModulePath : " + (p.ModulePath ?? "—") + (e.ModuleFichierPresent ? "" : " (fichier introuvable)"));
-        t.AppendLine("InprocServer32 : " + (p.InprocServerPath ?? "—"));
-        t.AppendLine("TraceLevel : " + p.TraceLevel);
-        t.AppendLine("FollowEnabled : " + (p.FollowEnabled ? 1 : 0));
-        t.AppendLine("Conserve : " + (p.Conserve ? 1 : 0));
-        t.AppendLine("LastAudioRestartUtc : " + (p.LastAudioRestartUtc == DateTime.MinValue ? "—"
-            : p.LastAudioRestartUtc.ToString(RegistryNames.UtcFormat, CultureInfo.InvariantCulture)));
-        t.AppendLine("Démarrage de Windows : " + e.DemarrageWindowsUtc.ToString(RegistryNames.UtcFormat, CultureInfo.InvariantCulture));
-        t.AppendLine("Pending :" + (p.Pending.Count == 0 ? " —" : string.Empty));
+        // Libellés et ponctuation selon la langue (« Clé : valeur » / « Key: value ») ; les nombres,
+        // les dates et les noms techniques (InstallDir, FxProperties…) restent invariants.
+        static string L(string libelle, object valeur) => Textes.Format("RapportLigneFormat", libelle, valeur);
+        static string Utc(DateTime d) => d.ToString(RegistryNames.UtcFormat, CultureInfo.InvariantCulture);
+        string sep = Textes.Get("RapportSeparateur");
+        string oui = Textes.Get("RapportOui");
+        string non = Textes.Get("RapportNon");
+
+        t.AppendLine(Textes.Format("RapportTitreFormat", Utc(DateTime.UtcNow)));
+        t.AppendLine(L(Textes.Get("RapportAppli"), e.VersionAppli
+            + (chemins.Simulated ? " " + Textes.Format("RapportSimulationFormat", chemins.SimulationFolder) : string.Empty)));
+        t.AppendLine(L("Windows", Environment.OSVersion.VersionString));
+        t.AppendLine(L(Textes.Get("RapportCleProduit"), Textes.Get(p.ProductKeyPresent ? "RapportPresente" : "RapportAbsente")));
+        t.AppendLine(L(Textes.Get("RapportVersionModule"), p.Version ?? "—"));
+        t.AppendLine(L("InstallDir", p.InstallDir ?? "—"));
+        t.AppendLine(L("ModulePath", (p.ModulePath ?? "—") + (e.ModuleFichierPresent ? "" : " " + Textes.Get("RapportFichierIntrouvable"))));
+        t.AppendLine(L("InprocServer32", p.InprocServerPath ?? "—"));
+        t.AppendLine(L("TraceLevel", p.TraceLevel));
+        t.AppendLine(L("FollowEnabled", p.FollowEnabled ? 1 : 0));
+        t.AppendLine(L("Conserve", p.Conserve ? 1 : 0));
+        t.AppendLine(L("LastAudioRestartUtc", p.LastAudioRestartUtc == DateTime.MinValue ? "—" : Utc(p.LastAudioRestartUtc)));
+        t.AppendLine(L(Textes.Get("RapportDemarrageWindows"), Utc(e.DemarrageWindowsUtc)));
+        t.AppendLine(p.Pending.Count == 0 ? L("Pending", "—") : Textes.Format("RapportEnTeteFormat", "Pending"));
         foreach (EntreeAttente a in p.Pending)
         {
-            t.AppendLine("  " + a.Nom + " = " + a.Action + ";" + (a.DateUtc == DateTime.MinValue ? "?"
-                : a.DateUtc.ToString(RegistryNames.UtcFormat, CultureInfo.InvariantCulture))
-                + (a.EstAJour(e.DemarrageWindowsUtc) ? string.Empty : " (antérieur au démarrage : ignoré)"));
+            t.AppendLine("  " + a.Nom + " = " + a.Action + ";" + (a.DateUtc == DateTime.MinValue ? "?" : Utc(a.DateUtc))
+                + (a.EstAJour(e.DemarrageWindowsUtc) ? string.Empty : " " + Textes.Get("RapportPendingIgnore")));
         }
-        t.AppendLine("OPTICALVOLUME_TRACE (environnement système) : " + (VariableTraceSysteme() ?? "absente"));
+        string? variable = VariableTraceSysteme();
+        t.AppendLine(L(Textes.Get("RapportVariableTrace"),
+            variable != null ? Textes.Format("RapportGuillemetsFormat", variable) : Textes.Get("RapportAbsente")));
         if (lecteur.ErreurCoreAudio != null)
         {
-            t.AppendLine("Core Audio : " + lecteur.ErreurCoreAudio);
+            t.AppendLine(L("Core Audio", lecteur.ErreurCoreAudio));
         }
         foreach (EntreeSortie s in e.Sorties)
         {
             t.AppendLine();
-            t.AppendLine("Sortie " + s.Guid + " — " + (s.Nom ?? "?") + " (" + (s.Appareil ?? "?") + ")");
-            t.AppendLine("  DeviceState : " + s.EtatAppareil + (s.ParDefaut ? " (par défaut)" : string.Empty)
-                + " ; AdapterKey : " + (s.AdapterKey ?? "—") + " ; FormFactor : " + s.FormFactor);
-            t.AppendLine("  FxProperties ,5 : " + (s.Fx.FxStream ?? "—") + " ; ,6 : " + (s.Fx.FxMode ?? "—")
-                + " ; ,7 : " + (s.Fx.FxEndpoint ?? "—") + (s.Fx.HasCompositeEndpoint ? " ; ,15 présente" : string.Empty)
-                + (s.Fx.HasFxKey ? string.Empty : " (clé absente)"));
-            t.AppendLine("  Améliorations désactivées : " + (s.AmeliorationsDesactivees ? "oui" : "non")
-                + " ; Endpoints : " + (s.Enregistree ? "oui" : "non") + " ; plafond : " + s.PlafondDixiemes + " dixièmes de dB");
+            t.AppendLine(Textes.Format("RapportSortieFormat", s.Guid, s.Nom ?? "?", s.Appareil ?? "?"));
+            t.AppendLine("  " + L("DeviceState", s.EtatAppareil + (s.ParDefaut ? " " + Textes.Get("RapportParDefaut") : string.Empty))
+                + sep + L("AdapterKey", s.AdapterKey ?? "—") + sep + L("FormFactor", s.FormFactor));
+            t.AppendLine("  " + L("FxProperties ,5", s.Fx.FxStream ?? "—") + sep + L(",6", s.Fx.FxMode ?? "—")
+                + sep + L(",7", s.Fx.FxEndpoint ?? "—") + (s.Fx.HasCompositeEndpoint ? sep + Textes.Get("RapportCompositePresente") : string.Empty)
+                + (s.Fx.HasFxKey ? string.Empty : " " + Textes.Get("RapportCleAbsente")));
+            t.AppendLine("  " + L(Textes.Get("RapportAmeliorations"), s.AmeliorationsDesactivees ? oui : non)
+                + sep + L("Endpoints", s.Enregistree ? oui : non) + sep + Textes.Format("RapportPlafondFormat", s.PlafondDixiemes));
             if (s.Volume != null)
             {
-                t.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "  Volume : matériel={0} ; masterDb={1:0.0} ; maxDb={2:0.0} ; scalaire={3:0.0000} ; sourdine={4}",
-                    s.Volume.SupportConnu ? (s.Volume.Materiel ? "oui" : "non") : "?", s.Volume.MasterDb, s.Volume.MaxDb,
-                    s.Volume.Scalaire, s.Volume.Muet ? 1 : 0));
+                t.AppendLine("  " + Textes.Format("RapportVolumeFormat",
+                    s.Volume.SupportConnu ? (s.Volume.Materiel ? oui : non) : "?",
+                    s.Volume.MasterDb.ToString("0.0", CultureInfo.InvariantCulture),
+                    s.Volume.MaxDb.ToString("0.0", CultureInfo.InvariantCulture),
+                    s.Volume.Scalaire.ToString("0.0000", CultureInfo.InvariantCulture),
+                    s.Volume.Muet ? 1 : 0));
             }
             if (s.Fichier != null)
             {
-                t.AppendLine("  Fichier d'état (" + (s.FichierActif ? "actif" : "inactif") + ") :");
+                t.AppendLine("  " + Textes.Format("RapportFichierEtatFormat", Textes.Get(s.FichierActif ? "RapportActif" : "RapportInactif")));
                 foreach (string ligne in s.Fichier.RawText.Split('\n'))
                 {
                     string l = ligne.TrimEnd('\r');
@@ -208,7 +218,7 @@ internal sealed class SourceReelle : ISourceEtat, IDisposable
         try
         {
             using RegistryKey? env = OvChemins.OpenRealRead(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
-            return env?.GetValue("OPTICALVOLUME_TRACE") is string v ? "« " + v + " »" : null;
+            return env?.GetValue("OPTICALVOLUME_TRACE") is string v ? v : null;
         }
         catch (Exception)
         {
@@ -223,13 +233,13 @@ internal sealed class SourceReelle : ISourceEtat, IDisposable
         if (chemins.Simulated)
         {
             // La simulation ne lance jamais le vrai programme de désinstallation.
-            throw new InvalidOperationException("Simulation : le programme de désinstallation n'est pas lancé.");
+            throw new InvalidOperationException(Textes.Get("ErreurSimulationDesinstallation"));
         }
         using RegistryKey? cle = OvChemins.OpenRealRead(RegistryNames.UninstallKeyInno);
         string? commande = cle?.GetValue("UninstallString") as string;
         if (string.IsNullOrWhiteSpace(commande))
         {
-            throw new InvalidOperationException("UninstallString introuvable : HKEY_LOCAL_MACHINE\\" + RegistryNames.UninstallKeyInno);
+            throw new InvalidOperationException(Textes.Format("ErreurUninstallStringFormat", "HKEY_LOCAL_MACHINE\\" + RegistryNames.UninstallKeyInno));
         }
         SeparerCommande(commande, out string exe, out string arguments);
         // Le désinstalleur demande lui-même l'élévation (PrivilegesRequired=admin).

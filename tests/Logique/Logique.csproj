@@ -20,5 +20,8 @@
     <Compile Include="..\..\src\commun\*.cs" Link="Commun\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\app\Modele\CalculEtat.cs" Link="Appli\CalculEtat.cs" />
     <Compile Include="..\..\src\app\Modele\SourceEtat.cs" Link="Appli\SourceEtat.cs" />
+    <Compile Include="..\..\src\app\Modele\Langue.cs" Link="Appli\Langue.cs" />
   </ItemGroup>
+  <!-- Les fichiers src\app\Strings\*\Resources.resw sont lus en place (dossier du dépôt retrouvé
+       en remontant depuis l'exe) : mêmes clés et mêmes paramètres de format dans chaque langue. -->
 </Project>

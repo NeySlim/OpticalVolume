@@ -127,4 +127,66 @@
   <!-- Accessibilité (§ 4.9) -->
   <data name="AnnonceActiveFormat" xml:space="preserve"><value>Activé sur {0}.</value></data>
   <data name="AnnonceDesactiveFormat" xml:space="preserve"><value>Désactivé sur {0}.</value></data>
+  <!-- Ligne de commande (sortie d'erreur) -->
+  <data name="ArgumentRefuseFormat" xml:space="preserve"><value>Argument refusé : {0}</value></data>
+  <data name="OptionInconnueFormat" xml:space="preserve"><value>Argument refusé : Option inconnue : {0}</value></data>
+  <!-- Données fictives du mode démonstration : noms de sorties tels que Windows les afficherait -->
+  <data name="DemoHautParleurs" xml:space="preserve"><value>Haut-parleurs</value></data>
+  <data name="DemoCasque" xml:space="preserve"><value>Casque</value></data>
+  <data name="DemoAmpli" xml:space="preserve"><value>Ampli du salon</value></data>
+  <data name="DemoSortieNumerique" xml:space="preserve"><value>Sortie numérique</value></data>
+  <data name="DemoEnceintesBureau" xml:space="preserve"><value>Enceintes du bureau</value></data>
+  <data name="DemoEnceintesTv" xml:space="preserve"><value>Enceintes TV</value></data>
+  <data name="DemoMoniteur" xml:space="preserve"><value>Moniteur</value></data>
+  <data name="DemoRecepteur" xml:space="preserve"><value>Récepteur A/V</value></data>
+  <data name="DemoDac" xml:space="preserve"><value>DAC optique</value></data>
+  <data name="DemoCasqueJeu" xml:space="preserve"><value>Casque de jeu</value></data>
+  <data name="DemoBarreSon" xml:space="preserve"><value>Barre de son</value></data>
+  <data name="DemoHautParleursDock" xml:space="preserve"><value>Haut-parleurs du dock</value></data>
+  <data name="DemoSortieOptique" xml:space="preserve"><value>Sortie optique</value></data>
+  <data name="DemoSortieLigne" xml:space="preserve"><value>Sortie ligne 3-4</value></data>
+  <data name="DemoHautParleursPortable" xml:space="preserve"><value>Haut-parleurs du portable</value></data>
+  <data name="DemoCasqueBluetooth" xml:space="preserve"><value>Casque Bluetooth</value></data>
+  <data name="DemoSortieHdmi2" xml:space="preserve"><value>Sortie HDMI 2</value></data>
+  <data name="DemoAncienneCarte" xml:space="preserve"><value>Ancienne carte son</value></data>
+  <data name="DemoOptique" xml:space="preserve"><value>Optique</value></data>
+  <data name="DemoHautParleursInternes" xml:space="preserve"><value>Haut-parleurs internes</value></data>
+  <data name="DemoRapportFormat" xml:space="preserve"><value>OpticalVolume {0} (démonstration : données fictives)</value></data>
+  <!-- Rapport de diagnostic (§ 4.8) : noms techniques, nombres et dates invariants -->
+  <data name="RapportLigneFormat" xml:space="preserve"><value>{0} : {1}</value></data>
+  <data name="RapportEnTeteFormat" xml:space="preserve"><value>{0} :</value></data>
+  <data name="RapportSeparateur" xml:space="preserve"><value> ; </value></data>
+  <data name="RapportTitreFormat" xml:space="preserve"><value>Rapport de diagnostic OpticalVolume — {0}</value></data>
+  <data name="RapportAppli" xml:space="preserve"><value>Appli</value></data>
+  <data name="RapportSimulationFormat" xml:space="preserve"><value>(simulation : {0})</value></data>
+  <data name="RapportCleProduit" xml:space="preserve"><value>Clé produit</value></data>
+  <data name="RapportPresente" xml:space="preserve"><value>présente</value></data>
+  <data name="RapportAbsente" xml:space="preserve"><value>absente</value></data>
+  <data name="RapportVersionModule" xml:space="preserve"><value>Version (module enregistré)</value></data>
+  <data name="RapportFichierIntrouvable" xml:space="preserve"><value>(fichier introuvable)</value></data>
+  <data name="RapportDemarrageWindows" xml:space="preserve"><value>Démarrage de Windows</value></data>
+  <data name="RapportPendingIgnore" xml:space="preserve"><value>(antérieur au démarrage : ignoré)</value></data>
+  <data name="RapportVariableTrace" xml:space="preserve"><value>OPTICALVOLUME_TRACE (environnement système)</value></data>
+  <data name="RapportGuillemetsFormat" xml:space="preserve"><value>« {0} »</value></data>
+  <data name="RapportSortieFormat" xml:space="preserve"><value>Sortie {0} — {1} ({2})</value></data>
+  <data name="RapportParDefaut" xml:space="preserve"><value>(par défaut)</value></data>
+  <data name="RapportCompositePresente" xml:space="preserve"><value>,15 présente</value></data>
+  <data name="RapportCleAbsente" xml:space="preserve"><value>(clé absente)</value></data>
+  <data name="RapportAmeliorations" xml:space="preserve"><value>Améliorations désactivées</value></data>
+  <data name="RapportOui" xml:space="preserve"><value>oui</value></data>
+  <data name="RapportNon" xml:space="preserve"><value>non</value></data>
+  <data name="RapportPlafondFormat" xml:space="preserve"><value>plafond : {0} dixièmes de dB</value></data>
+  <data name="RapportVolumeFormat" xml:space="preserve"><value>Volume : matériel={0} ; masterDb={1} ; maxDb={2} ; scalaire={3} ; sourdine={4}</value></data>
+  <data name="RapportFichierEtatFormat" xml:space="preserve"><value>Fichier d'état ({0}) :</value></data>
+  <data name="RapportActif" xml:space="preserve"><value>actif</value></data>
+  <data name="RapportInactif" xml:space="preserve"><value>inactif</value></data>
+  <!-- Détails techniques (« Copier les détails ») -->
+  <data name="MoteurIntrouvableFormat" xml:space="preserve"><value>{0} introuvable ({1}).</value></data>
+  <data name="MoteurAucunProcessus" xml:space="preserve"><value>Process.Start : aucun processus.</value></data>
+  <data name="MoteurSansResultat" xml:space="preserve"><value>(pas de résultat JSON)</value></data>
+  <data name="MoteurAvertissementFormat" xml:space="preserve"><value>Avertissement : {0}</value></data>
+  <data name="MoteurVersionFormat" xml:space="preserve"><value>Moteur {0}</value></data>
+  <data name="ErreurWin32Format" xml:space="preserve"><value>{0} : erreur Win32 {1} ({2})</value></data>
+  <data name="ErreurSimulationDesinstallation" xml:space="preserve"><value>Simulation : le programme de désinstallation n'est pas lancé.</value></data>
+  <data name="ErreurUninstallStringFormat" xml:space="preserve"><value>UninstallString introuvable : {0}</value></data>
 </root>

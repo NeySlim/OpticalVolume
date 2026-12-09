@@ -36,101 +36,104 @@ public sealed class SourceDemo : ISourceEtat
     private bool suivi = true;
     private int journal;
 
+    /// <summary>Noms fictifs dans la langue de l'interface, comme Windows les afficherait.</summary>
+    private static string T(string cle) => Textes.Get(cle);
+
     public SourceDemo()
     {
         // Sortie active, groupe de trois sorties du même adaptateur.
         sorties.Add(new SortieDemo
         {
-            Cle = "{191b9fd5-2f91-459e-876f-d086ded8fe5f}", Nom = "Haut-parleurs", Appareil = "Realtek USB Audio · Optique",
+            Cle = "{191b9fd5-2f91-459e-876f-d086ded8fe5f}", Nom = T("DemoHautParleurs"), Appareil = "Realtek USB Audio · " + T("DemoOptique"),
             Forme = FormeAppareil.HautParleurs, Etat = EtatSortie.Active, Niveau = TypeNiveau.Valeur, NiveauDb = -23.5,
             Membres = new[]
             {
                 new MembreGroupe { Id = "{a1000000-0000-0000-0000-000000000001}", Nom = "S/PDIF" },
-                new MembreGroupe { Id = "{a1000000-0000-0000-0000-000000000002}", Nom = "Casque", Precision = "débranché" },
+                new MembreGroupe { Id = "{a1000000-0000-0000-0000-000000000002}", Nom = T("DemoCasque"), Precision = T("PrecisionDebranche") },
             },
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000006}", Nom = "Ampli du salon", Appareil = "NVIDIA High Definition Audio · HDMI",
+            Cle = "{b2000000-0000-0000-0000-000000000006}", Nom = T("DemoAmpli"), Appareil = "NVIDIA High Definition Audio · HDMI",
             Forme = FormeAppareil.Ecran, Etat = EtatSortie.AncienneVersion, Niveau = TypeNiveau.Valeur, NiveauDb = -18.0, PlafondDb = 6.0,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000005}", Nom = "Sortie numérique", Appareil = "Creative Sound Blaster X4 · Optique",
+            Cle = "{b2000000-0000-0000-0000-000000000005}", Nom = T("DemoSortieNumerique"), Appareil = "Creative Sound Blaster X4 · " + T("DemoOptique"),
             Forme = FormeAppareil.Numerique, Etat = EtatSortie.Secours, Niveau = TypeNiveau.Valeur, NiveauDb = -30.0,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000007}", Nom = "Enceintes du bureau", Appareil = "Focusrite Scarlett 2i2 · USB",
+            Cle = "{b2000000-0000-0000-0000-000000000007}", Nom = T("DemoEnceintesBureau"), Appareil = "Focusrite Scarlett 2i2 · USB",
             Forme = FormeAppareil.HautParleurs, Etat = EtatSortie.Veille,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000004}", Nom = "Enceintes TV", Appareil = "Intel Display Audio · HDMI",
+            Cle = "{b2000000-0000-0000-0000-000000000004}", Nom = T("DemoEnceintesTv"), Appareil = "Intel Display Audio · HDMI",
             Forme = FormeAppareil.Ecran, Etat = EtatSortie.AttenteActivation,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000014}", Nom = "Moniteur", Appareil = "Intel Display Audio · DisplayPort",
+            Cle = "{b2000000-0000-0000-0000-000000000014}", Nom = T("DemoMoniteur"), Appareil = "Intel Display Audio · DisplayPort",
             Forme = FormeAppareil.Ecran, Etat = EtatSortie.AttenteRetrait,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000001}", Nom = "Récepteur A/V", Appareil = "Realtek High Definition Audio · Optique",
+            Cle = "{b2000000-0000-0000-0000-000000000001}", Nom = T("DemoRecepteur"), Appareil = "Realtek High Definition Audio · " + T("DemoOptique"),
             Forme = FormeAppareil.Numerique, Etat = EtatSortie.Effacee,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000003}", Nom = "DAC optique", Appareil = "Topping D10s · USB",
+            Cle = "{b2000000-0000-0000-0000-000000000003}", Nom = T("DemoDac"), Appareil = "Topping D10s · USB",
             Forme = FormeAppareil.Numerique, Etat = EtatSortie.AmeliorationsDesactivees,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000008}", Nom = "Casque de jeu", Appareil = "SteelSeries Arctis Nova · USB",
+            Cle = "{b2000000-0000-0000-0000-000000000008}", Nom = T("DemoCasqueJeu"), Appareil = "SteelSeries Arctis Nova · USB",
             Forme = FormeAppareil.Casque, Etat = EtatSortie.EmplacementOccupe, Occupant = "Sonic Studio Virtual Mixer",
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000002}", Nom = "Barre de son", Appareil = "Samsung HW-Q600 · HDMI",
+            Cle = "{b2000000-0000-0000-0000-000000000002}", Nom = T("DemoBarreSon"), Appareil = "Samsung HW-Q600 · HDMI",
             Forme = FormeAppareil.HautParleurs, Etat = EtatSortie.Composite,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000010}", Nom = "Haut-parleurs du dock", Appareil = "Dell WD19 · USB",
+            Cle = "{b2000000-0000-0000-0000-000000000010}", Nom = T("DemoHautParleursDock"), Appareil = "Dell WD19 · USB",
             Forme = FormeAppareil.HautParleurs, Etat = EtatSortie.DebrancheeActivee,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000011}", Nom = "Sortie optique", Appareil = "Realtek High Definition Audio · Optique",
+            Cle = "{b2000000-0000-0000-0000-000000000011}", Nom = T("DemoSortieOptique"), Appareil = "Realtek High Definition Audio · " + T("DemoOptique"),
             Forme = FormeAppareil.Numerique, Etat = EtatSortie.NonInstallee,
         });
         // Groupe couvert en partie : activé sur 1 des 2 sorties de l'appareil.
         sorties.Add(new SortieDemo
         {
-            Cle = "{b2000000-0000-0000-0000-000000000015}", Nom = "Haut-parleurs", Appareil = "Behringer UMC204HD · USB",
+            Cle = "{b2000000-0000-0000-0000-000000000015}", Nom = T("DemoHautParleurs"), Appareil = "Behringer UMC204HD · USB",
             Forme = FormeAppareil.HautParleurs, Etat = EtatSortie.NonInstallee, MembresActives = 1, MembresEligibles = 2,
-            Membres = new[] { new MembreGroupe { Id = "{b2000000-0000-0000-0000-000000000016}", Nom = "Sortie ligne 3-4" } },
+            Membres = new[] { new MembreGroupe { Id = "{b2000000-0000-0000-0000-000000000016}", Nom = T("DemoSortieLigne") } },
         });
 
         // Autres sorties : non éligibles, désactivées ou absentes.
         sorties.Add(new SortieDemo
         {
-            Cle = "{c3000000-0000-0000-0000-000000000012}", Nom = "Haut-parleurs du portable", Appareil = "Realtek(R) Audio · Haut-parleurs internes",
+            Cle = "{c3000000-0000-0000-0000-000000000012}", Nom = T("DemoHautParleursPortable"), Appareil = "Realtek(R) Audio · " + T("DemoHautParleursInternes"),
             Forme = FormeAppareil.HautParleurs, Etat = EtatSortie.VolumeLogiciel, Autres = true,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{c3000000-0000-0000-0000-000000000013}", Nom = "Casque Bluetooth", Appareil = "WH-1000XM4 · Bluetooth",
+            Cle = "{c3000000-0000-0000-0000-000000000013}", Nom = T("DemoCasqueBluetooth"), Appareil = "WH-1000XM4 · Bluetooth",
             Forme = FormeAppareil.Casque, Etat = EtatSortie.Debranchee, Autres = true,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{c3000000-0000-0000-0000-000000000014}", Nom = "Sortie HDMI 2", Appareil = "NVIDIA High Definition Audio · HDMI",
+            Cle = "{c3000000-0000-0000-0000-000000000014}", Nom = T("DemoSortieHdmi2"), Appareil = "NVIDIA High Definition Audio · HDMI",
             Forme = FormeAppareil.Ecran, Etat = EtatSortie.Desactivee, Autres = true,
         });
         sorties.Add(new SortieDemo
         {
-            Cle = "{c3000000-0000-0000-0000-000000000015}", Nom = "Ancienne carte son", Appareil = "USB Audio Device · USB",
+            Cle = "{c3000000-0000-0000-0000-000000000015}", Nom = T("DemoAncienneCarte"), Appareil = "USB Audio Device · USB",
             Forme = FormeAppareil.Autre, Etat = EtatSortie.Absente, Autres = true,
         });
     }
@@ -317,9 +320,9 @@ public sealed class SourceDemo : ISourceEtat
     public Task<string> RapportDiagnosticAsync()
     {
         var texte = new StringBuilder();
-        texte.AppendLine("OpticalVolume " + VersionAppli() + " (démonstration : données fictives)");
-        texte.AppendLine("Module audio : " + VersionAppli());
-        texte.AppendLine("TraceLevel : " + journal);
+        texte.AppendLine(Textes.Format("DemoRapportFormat", VersionAppli()));
+        texte.AppendLine(Textes.Format("AProposModuleFormat", VersionAppli()));
+        texte.AppendLine(Textes.Format("RapportLigneFormat", "TraceLevel", journal));
         foreach (SortieDemo s in sorties)
         {
             texte.AppendLine(s.Cle + "  " + s.Nom + "  " + s.Etat);

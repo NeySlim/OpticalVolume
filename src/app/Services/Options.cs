@@ -23,6 +23,10 @@ public sealed class Options
     public double EchelleTexte { get; private set; } = 1.0;
     /// <summary>Revue visuelle : capture toute la page (contenu défilant) au lieu de la fenêtre.</summary>
     public bool PageEntiere { get; private set; }
+    /// <summary>« fr » ou « en » (--lang), ou null : langue d'affichage de Windows.</summary>
+    public string? Langue { get; private set; }
+    /// <summary>L'erreur de <see cref="Lire"/> est une option inconnue (sinon : la syntaxe attendue).</summary>
+    public static bool ErreurOptionInconnue { get; private set; }
 
     public bool Capture => FichierCapture != null;
 
@@ -119,6 +123,10 @@ public sealed class Options
                     options.EchelleTexte = e;
                     break;
                 }
+                case "--lang":
+                    options.Langue = Suivant()?.ToLowerInvariant();
+                    if (options.Langue is not ("fr" or "en")) { erreur = "--lang fr|en"; return null; }
+                    break;
                 case "--full-page":
                     options.PageEntiere = true;
                     break;
@@ -126,7 +134,8 @@ public sealed class Options
                     // Arguments inconnus ignorés (activation redirigée, raccourcis…), sauf en capture.
                     if (argument.StartsWith("--", StringComparison.Ordinal))
                     {
-                        erreur = "Option inconnue : " + argument;
+                        erreur = argument;
+                        ErreurOptionInconnue = true;
                         return null;
                     }
                     break;

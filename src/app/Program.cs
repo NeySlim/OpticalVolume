@@ -1,9 +1,12 @@
 using System;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.Globalization;
+using OpticalVolume.Modele;
 using OpticalVolume.Services;
 
 namespace OpticalVolume;
@@ -24,9 +27,14 @@ public static class Program
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
         Options? options = Options.Lire(arguments, out string? erreur);
+        // Langue fixée avant tout chargement de ressource (x:Uid compris) : --lang, sinon la langue
+        // d'affichage de Windows. Hors package, la valeur n'est pas conservée d'un lancement à l'autre.
+        string langue = Langue.Choisir(options?.Langue, CultureInfo.CurrentUICulture.Name);
+        ApplicationLanguages.PrimaryLanguageOverride = langue;
+        Textes.DefinirLangue(langue);
         if (options == null)
         {
-            Console.Error.WriteLine("Argument refusé : " + erreur);
+            Console.Error.WriteLine(Textes.Format(Options.ErreurOptionInconnue ? "OptionInconnueFormat" : "ArgumentRefuseFormat", erreur ?? string.Empty));
             return 2;
         }
 
