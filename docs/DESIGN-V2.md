@@ -1438,3 +1438,20 @@ lumière d'une fibre optique (Toslink).
 - Les fichiers `assets/logo/OpticalVolume.svg` et `OpticalVolume-petit.svg` font foi ;
   les blocs SVG recopiés au § 6.4 sont périmés. La méthode de génération
   (`tools/Build-Logo.ps1`) et les noms des fichiers produits ne changent pas.
+
+### Simplifications décidées par le propriétaire (l'emportent sur tout le reste)
+
+OpticalVolume a un seul utilisateur et une seule machine. Les versions précédentes n'ont
+servi que quelques minutes. On ne code donc **aucune reprise d'un état antérieur** et
+aucune protection contre des situations qui n'existent pas.
+
+- **Pas de migration depuis la v1.** Le § 7.3 est supprimé, ainsi que tout ce qui en
+  dépend : purge de l'ancienne `OpticalVolumeApo.dll` et des restes `*.old-*` / `*.new-*`
+  (§ 3.5), suppression de l'entrée `Uninstall\OpticalVolume` de la v1, mutex
+  `OpticalVolume.Config` dans `AppMutex`, compatibilité de l'appli avec l'ancien argument
+  `/uninstall` (§ 4.8), vérification « migration » du test de simulation (§ 8.1) et
+  point 1 du § 9.2. Le propriétaire désinstalle la v1 lui-même avant d'installer la v2.
+- **Pas de détection de l'ancien prototype** (Equalizer APO + VolumeOptique.exe) : plus
+  d'InfoBar `IbPrototype`, plus de détection dans la lecture des sorties, plus de texte
+  associé. Le dossier `prototype/` du dépôt est supprimé (il reste dans l'historique git).
+- Règle pour la suite : ne pas ajouter de fonction « au cas où » sans besoin exprimé.
