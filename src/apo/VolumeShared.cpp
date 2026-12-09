@@ -1,0 +1,276 @@
+#include "VolumeShared.h"
+
+#include <cmath>
+#include <cwchar>
+#include <limits>
+#include <new>
+
+namespace ov {
+
+std::atomic<long> g_objectCount{ 0 };
+std::atomic<long> g_lockCount{ 0 };
+std::atomic<long> g_workerCount{ 0 };
+
+// Conversion volume -> gain, telle que figée en section 6.1.
+float ComputeTargetGain(bool muted, float scalar, float masterDb, float maxDb)
+{
+    if (muted) return 0.0f;                                       // sourdine
+    if (!(scalar >= kScalarZero)) return 0.0f;                    // curseur à 0 % (et NaN)
+    float db = masterDb - (std::isfinite(maxDb) ? maxDb : 0.0f);  // 100 % = 0 dB
+    if (!std::isfinite(db)) return 0.0f;
+    if (db > 0.0f) db = 0.0f;                                     // plafond 0 dB, jamais d'amplification
+    if (db <= kSilenceDb) return 0.0f;                            // -120 dB et moins = silence
+    return powf(10.0f, db / 20.0f);
+}
+
+const char* VolumeSourceName(VolumeSource source)
+{
+    switch (source)
+    {
+    case VolumeSource::Notification2: return "notification2";
+    case VolumeSource::Notification1: return "notification1";
+    case VolumeSource::InitialRead:   return "initialRead";
+    case VolumeSource::Callback:      return "callback";
+    case VolumeSource::Fallback:      return "fallback";
+    default:                          return "none";
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Délais
+
+namespace {
+Timings g_timings = { kInitialWaitMs, kCallbackFallbackMs, kFallbackGainDelayMs, kStatusMinIntervalMs };
+}
+
+void InitTimingsFromEnvironment()
+{
+    // Lecture simple d'une variable d'environnement : sans danger sous le verrou du chargeur.
+    wchar_t value[8] = {};
+    const DWORD len = GetEnvironmentVariableW(kFastTimersEnv, value, ARRAYSIZE(value));
+    if (len == 1 && value[0] == L'1')
+    {
+        g_timings.initialWaitMs = kInitialWaitMs / 10;
+        g_timings.callbackFallbackMs = kCallbackFallbackMs / 10;
+        g_timings.fallbackGainDelayMs = kFallbackGainDelayMs / 10;
+        g_timings.statusMinIntervalMs = kStatusMinIntervalMs / 10;
+    }
+}
+
+const Timings& GetTimings()
+{
+    return g_timings;
+}
+
+void LogError(const wchar_t* context, HRESULT hr)
+{
+    wchar_t text[256];
+    if (swprintf_s(text, L"[OpticalVolume] %s : 0x%08X\n", context ? context : L"?",
+                   static_cast<unsigned int>(hr)) > 0)
+    {
+        OutputDebugStringW(text);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// VolumeShared
+
+VolumeShared::VolumeShared()
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    masterDb.store(nan);
+    maxDb.store(nan);
+    scalar.store(nan);
+}
+
+VolumeShared::~VolumeShared()
+{
+    if (wakeEvent) CloseHandle(wakeEvent);
+    if (stopEvent) CloseHandle(stopEvent);
+}
+
+VolumeShared* VolumeShared::Create()
+{
+    VolumeShared* shared = new (std::nothrow) VolumeShared();
+    if (!shared) return nullptr;
+    shared->wakeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    shared->stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!shared->wakeEvent || !shared->stopEvent)
+    {
+        shared->Release();
+        return nullptr;
+    }
+    return shared;
+}
+
+void VolumeShared::AddRef()
+{
+    m_ref.fetch_add(1, std::memory_order_relaxed);
+}
+
+void VolumeShared::Release()
+{
+    if (m_ref.fetch_sub(1, std::memory_order_acq_rel) == 1)
+    {
+        delete this;
+    }
+}
+
+// Écrit un gain issu d'une vraie valeur de volume. Si un gain de secours est en cours de
+// publication sur un autre fil (known == 2), on réécrit la cible après coup pour que la
+// valeur réelle gagne toujours.
+void VolumeShared::StoreRealGain(float gain)
+{
+    m_lastRealGain.store(gain);
+    targetGain.store(gain);
+    if (known.exchange(1) == 2)
+    {
+        targetGain.store(gain);
+    }
+}
+
+void VolumeShared::Publish(bool isMuted, float scalarValue, float masterDbValue, float maxDbValue,
+                           VolumeSource from)
+{
+    const float gain = ComputeTargetGain(isMuted, scalarValue, masterDbValue, maxDbValue);
+    muted.store(isMuted ? 1u : 0u);
+    scalar.store(scalarValue);
+    masterDb.store(masterDbValue);
+    maxDb.store(maxDbValue);
+    source.store(static_cast<uint32_t>(from));
+    StoreRealGain(gain);
+}
+
+void VolumeShared::PublishZero(bool isMuted, float scalarValue, VolumeSource from)
+{
+    muted.store(isMuted ? 1u : 0u);
+    scalar.store(scalarValue);
+    source.store(static_cast<uint32_t>(from));
+    StoreRealGain(0.0f);
+}
+
+void VolumeShared::PublishFallbackIfNothing()
+{
+    if (seededFromCache.load() != 0) return; // un gain réel antérieur est déjà appliqué
+    uint32_t expected = 0;
+    if (!known.compare_exchange_strong(expected, 2)) return;
+    source.store(static_cast<uint32_t>(VolumeSource::Fallback));
+    targetGain.store(powf(10.0f, kFallbackGainDb / 20.0f));
+    // Une vraie valeur est arrivée pendant ce temps : elle doit l'emporter.
+    if (known.load() == 1)
+    {
+        targetGain.store(m_lastRealGain.load());
+    }
+}
+
+void VolumeShared::SeedFromCache(float gain)
+{
+    if (known.load() != 0) return;
+    if (!(gain >= 0.0f)) gain = 0.0f;
+    if (gain > 1.0f) gain = 1.0f;
+    targetGain.store(gain);
+    seededFromCache.store(1);
+}
+
+void VolumeShared::RequestRead(VolumeSource from)
+{
+    m_pendingRead.store(static_cast<uint32_t>(from));
+    Wake();
+}
+
+VolumeSource VolumeShared::TakeReadRequest()
+{
+    return static_cast<VolumeSource>(m_pendingRead.exchange(static_cast<uint32_t>(VolumeSource::None)));
+}
+
+void VolumeShared::NoteError(HRESULT hr)
+{
+    lastError.store(static_cast<int32_t>(hr));
+}
+
+void VolumeShared::Wake()
+{
+    if (wakeEvent) SetEvent(wakeEvent);
+}
+
+// ---------------------------------------------------------------------------
+// Cache de processus
+
+namespace {
+
+constexpr size_t kCacheEntries = 16;
+constexpr size_t kCacheIdChars = 128;
+
+struct CacheEntry
+{
+    wchar_t id[kCacheIdChars];
+    float gain;
+    bool used;
+};
+
+SRWLOCK g_cacheLock = SRWLOCK_INIT;
+CacheEntry g_cache[kCacheEntries] = {};
+size_t g_cacheNext = 0;
+
+bool IdFits(const wchar_t* id)
+{
+    return id && id[0] != L'\0' && wcsnlen(id, kCacheIdChars) < kCacheIdChars;
+}
+
+} // namespace
+
+bool GainCacheLookup(const wchar_t* endpointId, float* gain)
+{
+    if (!IdFits(endpointId) || !gain) return false;
+    bool found = false;
+    AcquireSRWLockShared(&g_cacheLock);
+    for (const CacheEntry& entry : g_cache)
+    {
+        if (entry.used && _wcsicmp(entry.id, endpointId) == 0)
+        {
+            *gain = entry.gain;
+            found = true;
+            break;
+        }
+    }
+    ReleaseSRWLockShared(&g_cacheLock);
+    return found;
+}
+
+void GainCacheStore(const wchar_t* endpointId, float gain)
+{
+    if (!IdFits(endpointId)) return;
+    AcquireSRWLockExclusive(&g_cacheLock);
+    CacheEntry* slot = nullptr;
+    for (CacheEntry& entry : g_cache)
+    {
+        if (entry.used && _wcsicmp(entry.id, endpointId) == 0)
+        {
+            slot = &entry;
+            break;
+        }
+    }
+    if (!slot)
+    {
+        for (CacheEntry& entry : g_cache)
+        {
+            if (!entry.used)
+            {
+                slot = &entry;
+                break;
+            }
+        }
+    }
+    if (!slot)
+    {
+        // Table pleine : remplacement circulaire.
+        slot = &g_cache[g_cacheNext];
+        g_cacheNext = (g_cacheNext + 1) % kCacheEntries;
+    }
+    wcscpy_s(slot->id, endpointId);
+    slot->gain = gain;
+    slot->used = true;
+    ReleaseSRWLockExclusive(&g_cacheLock);
+}
+
+} // namespace ov

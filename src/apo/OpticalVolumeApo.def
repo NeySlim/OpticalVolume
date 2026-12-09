@@ -1,0 +1,4 @@
+LIBRARY OpticalVolumeApo
+EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE
